@@ -2136,26 +2136,26 @@ document.addEventListener('DOMContentLoaded', () => {
     function syncDisciplinasSemestreFilter() {
       const sel = document.getElementById('filterSemestreDisciplinas');
       if (!sel) return;
-      const turmaMode = (typeof state !== 'undefined' && state.disciplinasTurma) ? state.disciplinasTurma : 'CURRENT';
+      const turmaMode = state.disciplinasTurma || 'CURRENT';
       const semSet = new Set();
       if (turmaMode === 'CURRENT') {
         (DATA.metadata?.semestres || [CURRENT_SEM]).forEach(s => { if (s) semSet.add(String(s)); });
         (DATA.disciplinas || []).forEach(d => { if (d.semestre) semSet.add(String(d.semestre)); });
       } else if (turmaMode === 'ALL_TURMAS') {
         (DATA.metadata?.semestres || [CURRENT_SEM]).forEach(s => { if (s) semSet.add(String(s)); });
-        (crossTurmaStatsState?.allRows || []).forEach(r => { if (r.semestre) semSet.add(String(r.semestre)); });
+        (crossTurmaStatsState.allRows || []).forEach(r => { if (r.semestre) semSet.add(String(r.semestre)); });
       } else {
-        (crossTurmaStatsState?.allRows || [])
+        (crossTurmaStatsState.allRows || [])
           .filter(r => String(r.turma_id) === String(turmaMode))
           .forEach(r => { if (r.semestre) semSet.add(String(r.semestre)); });
       }
       const sems = [...semSet].sort((a, b) => buildSemesterOrder(a) - buildSemesterOrder(b));
-      const prev = (typeof state !== 'undefined' && state.disciplinasSemestre) ? state.disciplinasSemestre : (sel.value || 'ALL');
+      const prev = state.disciplinasSemestre || sel.value || 'ALL';
       sel.innerHTML = `<option value="ALL">Todos os Semestres</option>` +
         sems.map(s => `<option value="${escapeHtml(s)}">Semestre ${escapeHtml(s)}</option>`).join('');
       const nextVal = [...sel.options].some(o => o.value === prev) ? prev : 'ALL';
       sel.value = nextVal;
-      if (typeof state !== 'undefined') state.disciplinasSemestre = nextVal;
+      state.disciplinasSemestre = nextVal;
     }
 
     function syncDynamicDataLabels() {
@@ -2175,7 +2175,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const overviewSub = document.getElementById('overviewEvolucaoSubtitle');
       if (overviewSub) {
-        const isCum = (typeof state !== 'undefined' && state.overviewMetric === 'cumulativo');
+        const isCum = (state.overviewMetric === 'cumulativo');
         overviewSub.textContent = isCum
           ? 'CR de Graduação Cumulativo acumulado até cada período'
           : `Média de Graduação por semestre (${formatSemesterRangeLabel()})`;
@@ -2196,7 +2196,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const vfDiscTitle = document.getElementById('vfDisciplinesTitle');
       if (vfDiscTitle) vfDiscTitle.textContent = `Disciplinas do ${CURRENT_SEM} por Pressão na VF`;
       const compSub = document.getElementById('comparatorSubtitle');
-      if (compSub && (typeof state === 'undefined' || !state.comparatorInitialized)) {
+      if (compSub && !state.comparatorInitialized) {
         compSub.textContent = `Aluno 1 vs Aluno 2 vs Média da Turma (${formatSemesterRangeLabel()})`;
       }
       const mpCurLbl = document.getElementById('mpKpiCurSemLbl');
@@ -2233,7 +2233,6 @@ document.addEventListener('DOMContentLoaded', () => {
         filterCursoSel.value = stillExists ? prevVal : 'ALL';
       }
     }
-    syncDynamicDataLabels();
 
     let filteredAlunos = [...DATA.alunos];
   
@@ -2287,6 +2286,9 @@ document.addEventListener('DOMContentLoaded', () => {
       estagioInitialized: false,
       estagioData: loadCareerStoreForStage(ACTIVE_CAREER_STAGE)
     };
+
+    const crossTurmaStatsState = { loaded: false, loading: false, byGroup: new Map(), allRows: [], turmasMeta: new Map() };
+    syncDynamicDataLabels();
 
   // Chart instances
   let chartCursosInstance = null;
@@ -4275,8 +4277,6 @@ document.addEventListener('DOMContentLoaded', () => {
       };
     }).sort((a, b) => (a.media ?? 999) - (b.media ?? 999));
   }
-
-  const crossTurmaStatsState = { loaded: false, loading: false, byGroup: new Map(), allRows: [], turmasMeta: new Map() };
 
   function normDiscGroupKey(d) {
     return normStr(d?.grupoEquivalente || d?.grupo_equivalente || d?.nome || '');
