@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self';">
   <title>Dashboard Analítico de Desempenho • Engenharia</title>
   
   <!-- SVG Favicon -->
@@ -447,6 +448,10 @@
         <button data-tab="disciplinas" class="tab-btn flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/50">
           <i data-lucide="book-open" class="w-4 h-4 text-purple-400"></i>
           <span id="tabDisciplinasLabel">Raio-X de Disciplinas</span>
+        </button>
+        <button data-tab="proximos" class="tab-btn flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/50">
+          <i data-lucide="compass" class="w-4 h-4 text-teal-400"></i>
+          <span>Próximos Semestres</span>
         </button>
         <button data-tab="comparator" class="tab-btn flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/50">
           <i data-lucide="git-compare" class="w-4 h-4 text-indigo-400"></i>
@@ -2026,6 +2031,75 @@
 
     </section>
 
+    <!-- TAB: PRÓXIMOS SEMESTRES & RADAR POR ÁREA -->
+    <section id="tab-proximos" class="tab-content hidden space-y-6 animate-fade-in">
+      <!-- Header & Simulador de Engenharia -->
+      <div class="glass-panel p-5 sm:p-6 rounded-2xl border border-slate-800 space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="space-y-1">
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-teal-500/15 border border-teal-500/30 text-[11px] font-bold text-teal-300">
+              <i data-lucide="compass" class="w-3.5 h-3.5"></i>
+              <span>Planejamento Acadêmico &amp; Trilhas</span>
+            </div>
+            <h2 class="text-lg sm:text-xl font-extrabold text-white">Próximos Semestres &amp; Radar de Áreas</h2>
+            <p class="text-xs text-slate-400 max-w-2xl leading-relaxed">
+              Veja quais matérias vêm pela frente (com a média real das turmas anteriores), com quais disciplinas que você já cursou elas se conectam e como está o seu desempenho relativo (Δ vs turma) em cada trilha.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 bg-slate-950/80 border border-slate-800 p-2.5 rounded-xl">
+            <label for="proxCourseSelect" class="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+              <i data-lucide="cpu" class="w-3.5 h-3.5 text-teal-400"></i>
+              <span>Explorar Engenharia:</span>
+            </label>
+            <select id="proxCourseSelect" class="text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100 font-bold focus:outline-none focus:ring-2 focus:ring-teal-500">
+              <option value="Computação">Computação</option>
+              <option value="Eletrônica">Eletrônica</option>
+              <option value="Elétrica">Elétrica</option>
+              <option value="Comunicações">Comunicações</option>
+              <option value="Fortificação e Construção">Fortificação e Construção</option>
+              <option value="Mecânica de Armamento">Mecânica de Armamento</option>
+              <option value="Mecânica de Automóveis">Mecânica de Automóveis</option>
+              <option value="Química">Química</option>
+              <option value="Cartografia">Cartografia</option>
+              <option value="Materiais">Materiais</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="proxAffinityBanner" class="hidden p-3.5 rounded-xl bg-teal-500/10 border border-teal-500/30 text-xs text-teal-100 flex flex-wrap items-center justify-between gap-2"></div>
+      </div>
+
+      <!-- Bloco 1: Radar por Áreas / Trilhas (Histórico Pessoal) -->
+      <div class="glass-panel p-5 sm:p-6 rounded-2xl border border-slate-800 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
+              <i data-lucide="radar" class="w-4 h-4 text-indigo-400"></i>
+              <span>Seu Radar por Área / Trilha</span>
+            </h3>
+            <p class="text-[11px] text-slate-400 mt-0.5">Agrupa matérias afins (mesmo com nomes diferentes) usando o seu Δ relativo à turma — neutralizando diferenças de professor ou prova difícil.</p>
+          </div>
+          <span class="text-[10.5px] px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 font-semibold">100% Privado (só você vê)</span>
+        </div>
+        <div id="proxAreasGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- Bloco 2: Próximas Matérias por Semestre -->
+      <div class="glass-panel p-5 sm:p-6 rounded-2xl border border-slate-800 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
+              <i data-lucide="calendar-range" class="w-4 h-4 text-teal-400"></i>
+              <span id="proxSubjectsHeading">Matérias dos Próximos Semestres</span>
+            </h3>
+            <p class="text-[11px] text-slate-400 mt-0.5">Médias reais agregadas das turmas anteriores + conexão automática com as matérias-base que você já cursou.</p>
+          </div>
+        </div>
+        <div id="proxSemestersContainer" class="space-y-5"></div>
+      </div>
+    </section>
+
   </main>
 
   <!-- MODAL: FICHA COMPLETA DO ALUNO -->
@@ -2353,6 +2427,10 @@
       <i data-lucide="book-open" class="w-4 h-4"></i>
       <span class="text-[9.5px] leading-tight">Matérias</span>
     </button>
+    <button data-tab="proximos" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-slate-400 font-semibold transition">
+      <i data-lucide="compass" class="w-4 h-4"></i>
+      <span class="text-[9.5px] leading-tight">Próximos</span>
+    </button>
     <button data-tab="comparator" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-slate-400 font-semibold transition">
       <i data-lucide="git-compare" class="w-4 h-4"></i>
       <span class="text-[9.5px] leading-tight">1 x 1</span>
@@ -2371,10 +2449,10 @@
   <!-- 1. Supabase SDK, SheetJS (Excel/CSV) & Public Config -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="supabase-config.js?v=20261208b"></script>
+  <script src="supabase-config.js?v=20261208c"></script>
   <!-- 2. Fictitious Portfolio Demo Dataset (Zero real data) -->
-  <script src="demo-data.js?v=20261208b"></script>
+  <script src="demo-data.js?v=20261208c"></script>
   <!-- 3. Application Logic -->
-  <script src="app.js?v=20261208b"></script>
+  <script src="app.js?v=20261208c"></script>
 </body>
 </html>

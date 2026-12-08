@@ -243,7 +243,9 @@ def upload_turma_dataset_to_storage(base_url: str, service_key: str, turma_id: s
                     c_lbl = "Militar"
                 elif len(cs) == 1:
                     c_lbl = cs[0]
-                elif len(cs) > 1:
+                elif 2 <= len(cs) <= 4:
+                    c_lbl = ", ".join(cs)
+                elif len(cs) > 4:
                     c_lbl = "Básico / Comum"
                 else:
                     c_lbl = str(d.get("ciclo") or "Básico")

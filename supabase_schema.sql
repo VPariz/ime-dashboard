@@ -1096,6 +1096,37 @@ begin
     raise exception 'Aluno não encontrado nesta turma.';
   end if;
 
+  -- Validação anti-sequestro: pelo menos uma palavra (>=3 letras) do nome do aluno deve aparecer no prefixo do e-mail institucional
+  declare
+    v_prefix text := regexp_replace(split_part(v_email, '@', 1), '[^a-z0-9]', '', 'g');
+    v_nome_norm text := lower(translate(v_nome, 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇáàâãäéèêëíìîïóòôõöúùûüç', 'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc'));
+    v_word text;
+    v_matched boolean := false;
+  begin
+    foreach v_word in array regexp_split_to_array(regexp_replace(v_nome_norm, '[^a-z0-9]+', ' ', 'g'), '\s+')
+    loop
+      if length(v_word) >= 3 and v_word not in ('das', 'dos', 'del', 'silva', 'souza', 'santos', 'oliveira', 'costa', 'aluno', 'cg') then
+        if position(v_word in v_prefix) > 0 then
+          v_matched := true;
+          exit;
+        end if;
+      end if;
+    end loop;
+    if not v_matched then
+      -- Fallback menos restrito (inclui sobrenomes comuns se o aluno só tiver nome comum)
+      foreach v_word in array regexp_split_to_array(regexp_replace(v_nome_norm, '[^a-z0-9]+', ' ', 'g'), '\s+')
+      loop
+        if length(v_word) >= 3 and position(v_word in v_prefix) > 0 then
+          v_matched := true;
+          exit;
+        end if;
+      end loop;
+    end if;
+    if not v_matched then
+      raise exception 'O e-mail institucional (%) não corresponde ao nome selecionado (%). Se seu nome de guerra diferir do e-mail, peça o vínculo ao administrador.', v_email, v_nome;
+    end if;
+  end;
+
   select ur.role, ur.username
     into v_legacy_role, v_legacy_username
   from public.user_roles ur
@@ -1137,6 +1168,9 @@ begin
   where turma_id = p_turma_id
     and aluno_numero = p_aluno_numero;
 
+  insert into public.audit_logs (actor_user_id, action, target, details)
+  values (auth.uid(), 'claim_google_account', p_turma_id || '#' || p_aluno_numero::text, jsonb_build_object('ime_email', v_email, 'nome', v_nome));
+
   return jsonb_build_object(
     'turma_id', p_turma_id,
     'aluno_numero', p_aluno_numero,
@@ -1148,7 +1182,24 @@ $$;
 
 grant execute on function public.claim_student_google_account(text, integer) to authenticated;
 
--- 18. Acesso Temporário de Visualização Admin (somente leitura com expiração automática no Postgres)
+-- 18. Tabela de Logs de Auditoria (somente Super Admin lê)
+create table if not exists public.audit_logs (
+  id bigint generated always as identity primary key,
+  actor_user_id uuid references auth.users(id) on delete set null,
+  action text not null,
+  target text,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+alter table public.audit_logs enable row level security;
+
+drop policy if exists "audit_logs_super_admin_select" on public.audit_logs;
+create policy "audit_logs_super_admin_select"
+on public.audit_logs for select to authenticated
+using (public.get_my_role() = 'super_admin');
+
+-- 19. Acesso Temporário de Visualização Admin (somente leitura, preservando anonimato dos alunos)
 create or replace function public.has_temp_admin_view()
 returns boolean
 language sql
@@ -1187,6 +1238,8 @@ begin
     update public.user_roles
     set temp_admin_until = null
     where user_id = p_target_user_id;
+    insert into public.audit_logs (actor_user_id, action, target, details)
+    values (auth.uid(), 'revoke_temp_admin', p_target_user_id::text, '{}'::jsonb);
     return null;
   end if;
 
@@ -1195,13 +1248,16 @@ begin
   set temp_admin_until = v_until
   where user_id = p_target_user_id;
 
+  insert into public.audit_logs (actor_user_id, action, target, details)
+  values (auth.uid(), 'grant_temp_admin', p_target_user_id::text, jsonb_build_object('minutes', p_minutes, 'until', v_until));
+
   return v_until;
 end;
 $$;
 
 grant execute on function public.grant_temp_admin_access(uuid, integer) to authenticated;
 
--- Atualizar policies de leitura (SELECT) para respeitar has_temp_admin_view() sem liberar escrita
+-- Atualizar policies de leitura (SELECT): temp_admin vê turmas e estatísticas, mas respeita anonimato em student_profiles!
 drop policy if exists "turmas_select" on public.turmas;
 create policy "turmas_select"
 on public.turmas for select to authenticated
@@ -1216,7 +1272,13 @@ create policy "student_profiles_select"
 on public.student_profiles for select to authenticated
 using (
   public.get_my_role() = 'super_admin'
-  or public.has_temp_admin_view()
+  or (
+    public.has_temp_admin_view()
+    and (
+      perfil_publico = true
+      or (turma_id = public.get_my_turma_id() and public.get_my_aluno_numero() is not null and aluno_numero = public.get_my_aluno_numero())
+    )
+  )
   or (
     turma_id = public.get_my_turma_id()
     and (

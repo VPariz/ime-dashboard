@@ -1618,8 +1618,12 @@ document.addEventListener('DOMContentLoaded', () => {
     let demoSelfPublicOptIn = true; // No Modo Demo começa visível, mas pode ser testado no Meu Painel
     let demoCareerViewAs = 'gestor'; // 'gestor' | 'viewer' (apenas Modo Demo)
 
+    function isTrueSuperAdminView() {
+      return IS_SUPER_ADMIN && superAdminViewAs === 'admin';
+    }
+
     function isEffectiveAdminView() {
-      return (IS_SUPER_ADMIN && superAdminViewAs === 'admin')
+      return isTrueSuperAdminView()
         || (IS_TEMP_ADMIN_VIEW && TEMP_ADMIN_EXPIRES_MS > Date.now());
     }
 
@@ -1679,7 +1683,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function canViewStudentIdentity(aluno, { forcePersonal = false } = {}) {
       if (!aluno) return false;
       if (isOwnStudentRecord(aluno)) return true;
-      if (isEffectiveAdminView()) return true;
+      if (isTrueSuperAdminView()) return true;
       return isStudentPublicToPeers(aluno);
     }
 
@@ -1692,7 +1696,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         return aluno.nome;
       }
-      if (isEffectiveAdminView() && sessionMeta.mode === 'supabase') {
+      if (isTrueSuperAdminView() && sessionMeta.mode === 'supabase') {
         const isPub = isStudentPublicToPeers(aluno);
         const isAct = activeStudentSet.has(Number(aluno.numero));
         if (isPub) return `${aluno.nome} (#${aluno.numero} · 👁️)`;
@@ -5661,6 +5665,8 @@ document.addEventListener('DOMContentLoaded', () => {
       renderVfTab();
     } else if (targetTab === 'disciplinas') {
       renderDisciplinasTab();
+    } else if (targetTab === 'proximos') {
+      initProximosSemestresTab();
     } else if (targetTab === 'comparator') {
       initStudentComparator();
     } else if (targetTab === 'estagio') {
@@ -8188,24 +8194,41 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
           const tname = payload.metadata?.turma || ACTIVE_TURMA.nome || ACTIVE_TURMA.id;
           const nowIso = new Date().toISOString();
+          const discCourseMap = new Map();
+          (payload.alunos || []).forEach(al => {
+            const cName = String(al.curso || '').trim();
+            if (!cName) return;
+            (al.disciplinas || []).forEach(ad => {
+              const k = `${ad.semestre || ''}||${ad.codigo || ''}`;
+              if (!discCourseMap.has(k)) discCourseMap.set(k, new Set());
+              discCourseMap.get(k).add(cName);
+            });
+          });
           const statRows = (payload.disciplinas || [])
             .filter(d => d.semestre && d.codigo)
-            .map(d => ({
-              turma_id: ACTIVE_TURMA.id,
-              turma_nome: tname,
-              semestre: String(d.semestre),
-              codigo: String(d.codigo),
-              nome: String(d.nome || ''),
-              grupo_equivalente: String(d.grupoEquivalente || d.nome || ''),
-              militar: Boolean(d.militar),
-              is_parcial: Boolean(d.isParcial),
-              qtd_alunos: Number(d.qtdAlunos) || 0,
-              media: d.media ?? null,
-              desvio_padrao: d.desvioPadrao ?? null,
-              menor_nota: d.menorNota ?? null,
-              maior_nota: d.maiorNota ?? null,
-              updated_at: nowIso
-            }));
+            .map(d => {
+              const cs = [...(discCourseMap.get(`${d.semestre}||${d.codigo}`) || [])].sort();
+              const cLbl = d.militar
+                ? 'Militar'
+                : (cs.length === 1 ? cs[0] : (cs.length >= 2 && cs.length <= 4 ? cs.join(', ') : (cs.length > 4 ? 'Básico / Comum' : (d.ciclo || 'Básico'))));
+              return {
+                turma_id: ACTIVE_TURMA.id,
+                turma_nome: tname,
+                semestre: String(d.semestre),
+                codigo: String(d.codigo),
+                nome: String(d.nome || ''),
+                grupo_equivalente: String(d.grupoEquivalente || d.nome || ''),
+                curso_label: cLbl,
+                militar: Boolean(d.militar),
+                is_parcial: Boolean(d.isParcial),
+                qtd_alunos: Number(d.qtdAlunos) || 0,
+                media: d.media ?? null,
+                desvio_padrao: d.desvioPadrao ?? null,
+                menor_nota: d.menorNota ?? null,
+                maior_nota: d.maiorNota ?? null,
+                updated_at: nowIso
+              };
+            });
           if (statRows.length > 0) {
             await sessionMeta.sb
               .from('turma_disciplina_stats')
@@ -8577,35 +8600,62 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function computePersonalDisciplineSummary(d, rec) {
-    const veItems = normalizeVeItems(rec?.ve_items, d.ve);
+    const veItems = normalizeVeItems(rec?.ve_items, d.mve ?? d.ve);
     const mve = calcWeightedMve(veItems);
     const vc = (rec && rec.vc !== null && rec.vc !== undefined && rec.vc !== '') ? Number(rec.vc) : null;
     const vf = (rec && rec.vf !== null && rec.vf !== undefined && rec.vf !== '') ? Number(rec.vf) : null;
+    const erp = (rec && rec.erp !== null && rec.erp !== undefined && rec.erp !== '') ? Number(rec.erp) : (d.erp !== null && d.erp !== undefined ? Number(d.erp) : null);
+    const ero = (rec && rec.ero !== null && rec.ero !== undefined && rec.ero !== '') ? Number(rec.ero) : (d.ero !== null && d.ero !== undefined ? Number(d.ero) : null);
 
     let parcialOrNf = null;
+    let status = 'incompleto';
+    let vfMin = null;
+    let eroMin = null;
+    let inExam = false;
+
     if (d.isPratica) {
-      if (mve !== null && vc !== null) parcialOrNf = (mve + vc) / 2;
-      else if (mve !== null) parcialOrNf = mve;
-      else if (vc !== null) parcialOrNf = vc;
+      parcialOrNf = mve ?? (d.nf !== null && d.nf !== undefined ? Number(d.nf) : null);
+      if (parcialOrNf !== null) parcialOrNf = r2(parcialOrNf);
+      status = parcialOrNf === null ? 'pratica' : (parcialOrNf >= 5.0 ? 'aprovado' : 'reprovado');
     } else if (vf !== null && mve !== null && vc !== null) {
-      parcialOrNf = (mve + vc + 2 * vf) / 4;
+      const med = r2((mve + vc + 2 * vf) / 4);
+      if (med >= 5.0 && vf >= 4.0) {
+        parcialOrNf = med;
+        status = 'aprovado';
+      } else {
+        inExam = true;
+        if (erp !== null) {
+          if (erp >= 7.0) {
+            parcialOrNf = r2(erp / 2);
+            status = 'aprovado_exame';
+          } else if (ero !== null) {
+            const examAvg = r2((erp + ero) / 2);
+            parcialOrNf = r2((erp + ero) / 4);
+            status = examAvg >= 5.0 ? 'aprovado_exame' : 'reprovado';
+          } else {
+            eroMin = r2(Math.max(0, 10 - erp));
+            parcialOrNf = med;
+            status = 'exame_oral';
+          }
+        } else {
+          parcialOrNf = med;
+          status = 'exame';
+        }
+      }
     } else if (mve !== null && vc !== null) {
-      parcialOrNf = (mve + vc) / 2;
+      parcialOrNf = r2((mve + vc) / 2);
+      vfMin = r2(Math.max(4.0, (20 - mve - vc) / 2));
+      status = 'pendente_vf';
     } else if (mve !== null) {
-      parcialOrNf = mve;
+      parcialOrNf = r2(mve);
+      status = 'incompleto';
     } else if (vc !== null) {
-      parcialOrNf = vc;
+      parcialOrNf = r2(vc);
+      status = 'incompleto';
     }
-    if (parcialOrNf !== null) parcialOrNf = Math.round(parcialOrNf * 100) / 100;
 
-    const vfInfo = calcVfNecessaria({
-      ve: mve,
-      vc,
-      vf,
-      isPratica: Boolean(d.isPratica)
-    });
-
-    return { veItems, mve, vc, vf, parcialOrNf, vfInfo };
+    const vfInfo = { status, vfMin, eroMin, inExam };
+    return { veItems, mve, vc, vf, erp, ero, parcialOrNf, vfInfo, inExam };
   }
 
   function updateMpPersonalCurSemKpi(aluno) {
@@ -8707,7 +8757,9 @@ document.addEventListener('DOMContentLoaded', () => {
       nextGrades[d.codigo] = {
         ve_items: normalizeVeItems(null, offVe),
         vc: d.vc !== null && d.vc !== undefined ? Number(d.vc) : null,
-        vf: d.vf !== null && d.vf !== undefined ? Number(d.vf) : null
+        vf: d.vf !== null && d.vf !== undefined ? Number(d.vf) : null,
+        erp: d.erp !== null && d.erp !== undefined ? Number(d.erp) : null,
+        ero: d.ero !== null && d.ero !== undefined ? Number(d.ero) : null
       };
     });
 
@@ -8716,11 +8768,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const hasOffVe = off && (off.mve ?? off.ve) !== null && (off.mve ?? off.ve) !== undefined;
       const hasOffVc = off && off.vc !== null && off.vc !== undefined;
       const hasOffVf = off && off.vf !== null && off.vf !== undefined;
-      const prev = nextGrades[cod] || { ve_items: normalizeVeItems(null, null), vc: null, vf: null };
+      const prev = nextGrades[cod] || { ve_items: normalizeVeItems(null, null), vc: null, vf: null, erp: null, ero: null };
       nextGrades[cod] = {
         ve_items: hasOffVe ? prev.ve_items : normalizeVeItems(rec?.ve_items, null),
         vc: hasOffVc ? prev.vc : (rec?.vc !== null && rec?.vc !== undefined && rec?.vc !== '' ? Number(rec.vc) : null),
-        vf: hasOffVf ? prev.vf : (rec?.vf !== null && rec?.vf !== undefined && rec?.vf !== '' ? Number(rec.vf) : null)
+        vf: hasOffVf ? prev.vf : (rec?.vf !== null && rec?.vf !== undefined && rec?.vf !== '' ? Number(rec.vf) : null),
+        erp: prev.erp,
+        ero: prev.ero
       };
     };
 
@@ -9038,8 +9092,36 @@ document.addEventListener('DOMContentLoaded', () => {
       return chips.join('');
     };
 
+    const formatMpVfBadge = (summary) => {
+      const st = summary.vfInfo?.status;
+      if (st === 'aprovado') {
+        return { text: `Aprovado (${fmtNum(summary.parcialOrNf)})`, cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' };
+      }
+      if (st === 'aprovado_exame') {
+        return { text: `Aprovado c/ Exame (${fmtNum(summary.parcialOrNf)})`, cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' };
+      }
+      if (st === 'exame') {
+        return { text: 'Em Exame (Precisa 7,0 na ERP)', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' };
+      }
+      if (st === 'exame_oral') {
+        return { text: `Oral: Precisa ${fmtNum(summary.vfInfo.eroMin)} na ERO`, cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' };
+      }
+      if (st === 'reprovado') {
+        return { text: `Reprovado (${fmtNum(summary.parcialOrNf)})`, cls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' };
+      }
+      if (st === 'pratica') {
+        return { text: 'Disciplina Prática (s/ VF)', cls: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' };
+      }
+      if (summary.vfInfo?.vfMin !== null && summary.vfInfo?.vfMin !== undefined) {
+        const min = summary.vfInfo.vfMin;
+        const cls = min > 6 ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : (min > 5 ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-blue-500/15 text-blue-300 border-blue-500/30');
+        return { text: `Precisa ${fmtNum(min)} na VF`, cls };
+      }
+      return { text: 'Informe VE e VC', cls: 'bg-blue-500/15 text-blue-300 border-blue-500/30' };
+    };
+
     container.innerHTML = curDiscs.map(d => {
-      const rec = mpState.grades[d.codigo] || { ve_items: normalizeVeItems(null, d.mve ?? d.ve), vc: d.vc ?? null, vf: d.vf ?? null };
+      const rec = mpState.grades[d.codigo] || { ve_items: normalizeVeItems(null, d.mve ?? d.ve), vc: d.vc ?? null, vf: d.vf ?? null, erp: d.erp ?? null, ero: d.ero ?? null };
       mpState.grades[d.codigo] = rec;
       const summary = computePersonalDisciplineSummary(d, rec);
       const codSafe = escapeHtml(d.codigo);
@@ -9047,6 +9129,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const isVeOfficial = (d.mve ?? d.ve) !== null && (d.mve ?? d.ve) !== undefined;
       const isVcOfficial = d.vc !== null && d.vc !== undefined;
       const isVfOfficial = d.vf !== null && d.vf !== undefined;
+      const isErpOfficial = d.erp !== null && d.erp !== undefined;
+      const isEroOfficial = d.ero !== null && d.ero !== undefined;
 
       const veRowsHtml = summary.veItems.map((it, idx) => `
         <div class="flex items-center gap-1.5 bg-slate-950/80 border ${isVeOfficial ? 'border-slate-800/60 opacity-85' : 'border-slate-800'} rounded-xl px-2 py-1.5">
@@ -9064,22 +9148,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
       `).join('');
 
-      const vfBadgeText = summary.vfInfo?.status === 'aprovado'
-        ? `Aprovado (${fmtNum(summary.parcialOrNf)})`
-        : summary.vfInfo?.status === 'pratica'
-          ? 'Disciplina Prática (s/ VF)'
-          : summary.vfInfo?.vfMin !== null && summary.vfInfo?.vfMin !== undefined
-            ? `Precisa ${fmtNum(summary.vfInfo.vfMin)} na VF`
-            : 'Informe VE e VC';
-
-      const vfBadgeCls = summary.vfInfo?.status === 'aprovado'
-        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-        : (summary.vfInfo?.vfMin > 6)
-          ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-          : (summary.vfInfo?.vfMin > 5)
-            ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-            : 'bg-blue-500/15 text-blue-300 border-blue-500/30';
-
+      const vfBadge = formatMpVfBadge(summary);
       const compBadgesHtml = buildComparisonBadgesHtml(d, summary.parcialOrNf);
 
       return `
@@ -9092,7 +9161,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
               <span class="px-2 py-0.5 rounded-lg bg-slate-800 text-cyan-300 font-mono-numbers" data-mp-mve="${codSafe}">MVE: ${summary.mve !== null ? fmtNum(summary.mve) : '-'}</span>
               <span class="px-2 py-0.5 rounded-lg bg-slate-800 text-white font-mono-numbers" data-mp-parcial="${codSafe}">Média: ${summary.parcialOrNf !== null ? fmtNum(summary.parcialOrNf) : '-'}</span>
-              <span class="px-2 py-0.5 rounded-lg border ${vfBadgeCls}" data-mp-vf-badge="${codSafe}">${escapeHtml(vfBadgeText)}</span>
+              <span class="px-2 py-0.5 rounded-lg border ${vfBadge.cls}" data-mp-vf-badge="${codSafe}">${escapeHtml(vfBadge.text)}</span>
             </div>
           </div>
 
@@ -9127,6 +9196,27 @@ document.addEventListener('DOMContentLoaded', () => {
               ${isVfOfficial ? '<span class="text-[10px] text-emerald-400/80" title="Nota oficial">🔒</span>' : ''}
             </label>` : ''}
             <span class="text-[10.5px] text-slate-500 ml-auto">Notas com 🔒 já vieram do sistema e não podem ser editadas</span>
+          </div>
+
+          <div data-mp-exam-box="${codSafe}" class="${summary.inExam ? '' : 'hidden'} p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center gap-3 text-xs">
+            <span class="font-bold text-amber-300">Simulador de Exame:</span>
+            <label class="inline-flex items-center gap-1.5 text-slate-200 font-semibold">
+              <span>ERP (Escrita):</span>
+              <input type="number" min="0" max="10" step="0.1" data-mp-cod="${codSafe}" data-mp-field="erp"
+                value="${summary.erp !== null ? summary.erp : ''}" placeholder="7.0"
+                ${isErpOfficial ? 'disabled readonly title="ERP oficial publicada"' : ''}
+                class="mp-grade-inp w-16 bg-slate-950 border border-amber-500/40 rounded-lg px-2 py-1 text-xs font-mono-numbers text-amber-200 focus:outline-none focus:ring-1 focus:ring-amber-500 ${isErpOfficial ? 'cursor-not-allowed opacity-80' : ''}">
+              ${isErpOfficial ? '<span class="text-[10px] text-emerald-400/80">🔒</span>' : ''}
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-slate-200 font-semibold">
+              <span>ERO (Oral):</span>
+              <input type="number" min="0" max="10" step="0.1" data-mp-cod="${codSafe}" data-mp-field="ero"
+                value="${summary.ero !== null ? summary.ero : ''}" placeholder="0.0"
+                ${isEroOfficial ? 'disabled readonly title="ERO oficial publicada"' : ''}
+                class="mp-grade-inp w-16 bg-slate-950 border border-amber-500/40 rounded-lg px-2 py-1 text-xs font-mono-numbers text-amber-200 focus:outline-none focus:ring-1 focus:ring-amber-500 ${isEroOfficial ? 'cursor-not-allowed opacity-80' : ''}">
+              ${isEroOfficial ? '<span class="text-[10px] text-emerald-400/80">🔒</span>' : ''}
+            </label>
+            <span class="text-[10.5px] text-amber-200/80">ERP ≥ 7,0 aprova (NF = ERP/2). Se ERP &lt; 7,0: Oral precisa ERO ≥ 10 − ERP (NF = (ERP+ERO)/4).</span>
           </div>
         </div>
       `;
@@ -9170,6 +9260,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (field === 'vc' && disc.vc !== null && disc.vc !== undefined) return;
         if (field === 'vf' && disc.vf !== null && disc.vf !== undefined) return;
+        if (field === 'erp' && disc.erp !== null && disc.erp !== undefined) return;
+        if (field === 'ero' && disc.ero !== null && disc.ero !== undefined) return;
         if ((field === 'nota' || field === 'peso') && (disc.mve ?? disc.ve) !== null && (disc.mve ?? disc.ve) !== undefined) return;
 
         const raw = inp.value.trim();
@@ -9178,6 +9270,10 @@ document.addEventListener('DOMContentLoaded', () => {
           rec.vc = val !== null && !isNaN(val) ? Math.max(0, Math.min(10, val)) : null;
         } else if (field === 'vf') {
           rec.vf = val !== null && !isNaN(val) ? Math.max(0, Math.min(10, val)) : null;
+        } else if (field === 'erp') {
+          rec.erp = val !== null && !isNaN(val) ? Math.max(0, Math.min(10, val)) : null;
+        } else if (field === 'ero') {
+          rec.ero = val !== null && !isNaN(val) ? Math.max(0, Math.min(10, val)) : null;
         } else {
           const idx = Number(inp.getAttribute('data-mp-ve-idx'));
           if (!rec.ve_items[idx]) return;
@@ -9193,17 +9289,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const parEl = container.querySelector(`[data-mp-parcial="${CSS.escape(cod)}"]`);
         const vfEl = container.querySelector(`[data-mp-vf-badge="${CSS.escape(cod)}"]`);
         const compEl = container.querySelector(`[data-mp-comp="${CSS.escape(cod)}"]`);
+        const examBoxEl = container.querySelector(`[data-mp-exam-box="${CSS.escape(cod)}"]`);
         if (mveEl) mveEl.textContent = `MVE: ${summary.mve !== null ? fmtNum(summary.mve) : '-'}`;
         if (parEl) parEl.textContent = `Média: ${summary.parcialOrNf !== null ? fmtNum(summary.parcialOrNf) : '-'}`;
         if (compEl) compEl.innerHTML = buildComparisonBadgesHtml(disc, summary.parcialOrNf);
+        if (examBoxEl) examBoxEl.classList.toggle('hidden', !summary.inExam);
         if (vfEl) {
-          vfEl.textContent = summary.vfInfo?.status === 'aprovado'
-            ? `Aprovado (${fmtNum(summary.parcialOrNf)})`
-            : summary.vfInfo?.status === 'pratica'
-              ? 'Disciplina Prática (s/ VF)'
-              : summary.vfInfo?.vfMin !== null && summary.vfInfo?.vfMin !== undefined
-                ? `Precisa ${fmtNum(summary.vfInfo.vfMin)} na VF`
-                : 'Informe VE e VC';
+          const b = formatMpVfBadge(summary);
+          vfEl.textContent = b.text;
+          vfEl.className = `px-2 py-0.5 rounded-lg border ${b.cls}`;
         }
         mpState.dirtyGrades = true;
         setMpGradesStatus('Alterações não salvas', 'warn');
@@ -9663,6 +9757,383 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     renderMeuPainelTab();
+  }
+
+  // --- TAB PRÓXIMOS SEMESTRES, RADAR POR ÁREA & EXPLORADOR DE ENGENHARIAS ---
+  const ACADEMIC_TRACKS = [
+    {
+      id: 'calculo',
+      label: 'Cálculo & Análise',
+      icon: 'sigma',
+      color: 'text-blue-400',
+      keywords: ['CALCULO', 'EQUACOES DIFERENCIAIS', 'MATEMATICA APLICADA', 'ANALISE NUMERICA']
+    },
+    {
+      id: 'algebra_prob',
+      label: 'Álgebra & Probabilidade',
+      icon: 'percent',
+      color: 'text-indigo-400',
+      keywords: ['ALGEBRA LINEAR', 'PROBABILIDADE', 'ESTATISTICA', 'MODELOS PROBABILISTICOS', 'AJUSTAMENTO', 'MATEMATICA DISCRETA', 'LOGICA MATEMATICA']
+    },
+    {
+      id: 'fisica_ondas',
+      label: 'Física, Ondas & Eletromag',
+      icon: 'waves',
+      color: 'text-cyan-400',
+      keywords: ['FISICA', 'ELETROMAGNETISMO', 'ONDAS', 'COMUNICACOES', 'TELECOMUNICACOES', 'SENSORIAMENTO OPTICO', 'OPTOELETRONIC', 'FENOMENOS DE TRANSPORTE', 'FENOMENO DOS TRANSPORTES', 'TERMODINAMICA']
+    },
+    {
+      id: 'sinais_controle',
+      label: 'Sinais, Controle & Sistemas',
+      icon: 'activity',
+      color: 'text-amber-400',
+      keywords: ['SINAIS E SISTEMAS', 'MODELAGEM E ANALISE DE SISTEMAS', 'CONTROLE', 'SISTEMAS DINAMICOS', 'PROCESSAMENTO DIGITAL']
+    },
+    {
+      id: 'circuitos_elo',
+      label: 'Circuitos & Eletrônica',
+      icon: 'cpu',
+      color: 'text-emerald-400',
+      keywords: ['ELETRICIDADE TECNICA', 'CIRCUITOS', 'ELETRONICA', 'SISTEMAS DIGITAIS', 'CONVERSAO ELETROMECANICA', 'MEDIDAS ELETRICAS', 'COMPONENTES ELETRICOS', 'SISTEMAS ELETRICOS']
+    },
+    {
+      id: 'computacao',
+      label: 'Computação & Programação',
+      icon: 'terminal',
+      color: 'text-teal-400',
+      keywords: ['COMPUTACAO', 'PROGRAMACAO', 'ESTRUTURA DE DADOS', 'REDES DE COMPUTADORES', 'BANCO DE DADOS', 'SISTEMAS OPERACIONAIS', 'ARQUITETURA', 'ORGANIZACAO DE COMPUTADORES', 'INTELIGENCIA ARTIFICIAL', 'ANALISE E PROJETO DE SISTEMAS', 'CIENCIA DE DADOS', 'IMAGEM DIGITAL']
+    },
+    {
+      id: 'mecanica_estruturas',
+      label: 'Mecânica & Estruturas',
+      icon: 'cog',
+      color: 'text-orange-400',
+      keywords: ['MECANICA', 'RESISTENCIA DOS MATERIAIS', 'DINAMICA', 'TEORIA DAS ESTRUTURAS', 'CONCRETO', 'ELEMENTOS DE MAQUINAS', 'TEORIA DE MECANISMOS', 'MAQUINAS DE FLUXO', 'HIDRAULICA', 'HIDROLOGIA', 'SOLOS', 'TECNOLOGIA MECANICA', 'ARMAMENTO', 'AUTOMOTIVOS', 'METROLOGIA']
+    },
+    {
+      id: 'quimica_materiais',
+      label: 'Química & Materiais',
+      icon: 'flask-conical',
+      color: 'text-purple-400',
+      keywords: ['QUIMICA', 'MATERIAIS', 'EXPLOSIVOS', 'PROPELENTES', 'MICROESTRUTURAL', 'SANEAMENTO', 'GEOLOGIA']
+    },
+    {
+      id: 'desenho_carto',
+      label: 'Desenho & Cartografia',
+      icon: 'map',
+      color: 'text-pink-400',
+      keywords: ['DESENHO', 'TOPOGRAFIA', 'GEODESIA', 'CARTOGRAFICA', 'GEOPROCESSAMENTO', 'ASTRONOMIA', 'POSICIONAMENTOS']
+    }
+  ];
+
+  const COURSE_AFFINITY_TRACKS = {
+    'Computação': ['computacao', 'algebra_prob', 'calculo'],
+    'Eletrônica': ['circuitos_elo', 'fisica_ondas', 'sinais_controle', 'calculo'],
+    'Elétrica': ['circuitos_elo', 'fisica_ondas', 'calculo'],
+    'Comunicações': ['fisica_ondas', 'sinais_controle', 'algebra_prob', 'circuitos_elo'],
+    'Fortificação e Construção': ['mecanica_estruturas', 'calculo', 'desenho_carto'],
+    'Mecânica de Armamento': ['mecanica_estruturas', 'fisica_ondas', 'quimica_materiais'],
+    'Mecânica de Automóveis': ['mecanica_estruturas', 'fisica_ondas', 'calculo'],
+    'Química': ['quimica_materiais', 'fisica_ondas', 'calculo'],
+    'Cartografia': ['desenho_carto', 'algebra_prob', 'calculo', 'computacao'],
+    'Materiais': ['quimica_materiais', 'mecanica_estruturas', 'fisica_ondas']
+  };
+
+  function classifyDisciplineTracks(nomeRaw) {
+    const norm = stripAccentsStr(String(nomeRaw || '')).toUpperCase();
+    const matched = [];
+    ACADEMIC_TRACKS.forEach(tr => {
+      if (tr.keywords.some(kw => norm.includes(kw))) matched.push(tr.id);
+    });
+    return matched;
+  }
+
+  function getPrerequisiteTracksForSubject(nomeRaw) {
+    const norm = stripAccentsStr(String(nomeRaw || '')).toUpperCase();
+    const base = new Set(classifyDisciplineTracks(nomeRaw));
+    if (norm.includes('ELETROMAGNETISMO') || norm.includes('COMUNICACOES') || norm.includes('TELECOMUNICACOES') || norm.includes('OPTIC')) {
+      base.add('fisica_ondas');
+      base.add('calculo');
+    }
+    if (norm.includes('MODELAGEM') || norm.includes('CONTROLE') || norm.includes('SINAIS') || norm.includes('DINAMICOS')) {
+      base.add('calculo');
+      base.add('algebra_prob');
+      base.add('sinais_controle');
+    }
+    if (norm.includes('CIRCUITOS') || norm.includes('ELETRONICA') || norm.includes('CONVERSAO')) {
+      base.add('circuitos_elo');
+      base.add('fisica_ondas');
+    }
+    if (norm.includes('PROBABILISTIC') || norm.includes('ESTATISTICA') || norm.includes('INTELIGENCIA ARTIFICIAL') || norm.includes('AJUSTAMENTO') || norm.includes('CIENCIA DE DADOS')) {
+      base.add('algebra_prob');
+      base.add('calculo');
+    }
+    if (norm.includes('PROGRAMACAO') || norm.includes('ESTRUTURA DE DADOS') || norm.includes('REDES') || norm.includes('SISTEMAS OPERACIONAIS') || norm.includes('BANCO DE DADOS')) {
+      base.add('computacao');
+    }
+    if (norm.includes('ESTRUTURAS') || norm.includes('SOLIDOS') || norm.includes('MAQUINAS') || norm.includes('CONCRETO') || norm.includes('FLUIDOS') || norm.includes('HIDRAULICA')) {
+      base.add('mecanica_estruturas');
+      base.add('fisica_ondas');
+      base.add('calculo');
+    }
+    if (norm.includes('FISICO-QUIMICA') || norm.includes('FISICO QUIMICA') || norm.includes('TERMODINAMICA') || norm.includes('TRANSPORTE')) {
+      base.add('quimica_materiais');
+      base.add('fisica_ondas');
+      base.add('calculo');
+    }
+    return [...base];
+  }
+
+  let proxTabBound = false;
+  function initProximosSemestresTab() {
+    const sel = document.getElementById('proxCourseSelect');
+    const aluno = getPersonalAlunoTarget();
+    if (!proxTabBound && sel) {
+      proxTabBound = true;
+      if (aluno && aluno.curso && aluno.curso !== 'Ciclo Básico') {
+        const optExists = [...sel.options].some(o => o.value === aluno.curso);
+        if (optExists) sel.value = aluno.curso;
+      }
+      sel.addEventListener('change', () => renderProximosSemestresTab());
+    }
+    if (!crossTurmaStatsState.loaded && !crossTurmaStatsState.loading) {
+      loadCrossTurmaDisciplinaStats().then(() => {
+        if (state.currentTab === 'proximos') renderProximosSemestresTab();
+      }).catch(() => {});
+    }
+    renderProximosSemestresTab();
+  }
+
+  function renderProximosSemestresTab() {
+    const areasGrid = document.getElementById('proxAreasGrid');
+    const semContainer = document.getElementById('proxSemestersContainer');
+    const affinityBanner = document.getElementById('proxAffinityBanner');
+    const headingEl = document.getElementById('proxSubjectsHeading');
+    const sel = document.getElementById('proxCourseSelect');
+    if (!areasGrid || !semContainer) return;
+
+    const selectedCourse = sel?.value || 'Computação';
+    const aluno = getPersonalAlunoTarget();
+    const myDiscs = (aluno?.disciplinas || []).filter(d => !d.militar && d.notaEfetiva !== null && d.notaEfetiva !== undefined);
+
+    // 1. Calcular Radar por Área / Trilha com o histórico do aluno
+    const trackStats = new Map();
+    ACADEMIC_TRACKS.forEach(tr => trackStats.set(tr.id, { ...tr, items: [], avgNote: null, avgDelta: null }));
+
+    myDiscs.forEach(d => {
+      const trs = classifyDisciplineTracks(d.grupoEquivalente || d.nome);
+      trs.forEach(tid => {
+        const bucket = trackStats.get(tid);
+        if (bucket) bucket.items.push(d);
+      });
+    });
+
+    const populatedTracks = [];
+    trackStats.forEach(st => {
+      if (st.items.length === 0) return;
+      const notes = st.items.map(x => Number(x.notaEfetiva)).filter(v => !isNaN(v));
+      const deltas = st.items.map(x => x.delta).filter(v => v !== null && v !== undefined && !isNaN(v)).map(Number);
+      st.avgNote = notes.length ? r2(notes.reduce((a, b) => a + b, 0) / notes.length) : null;
+      st.avgDelta = deltas.length ? r2(deltas.reduce((a, b) => a + b, 0) / deltas.length) : null;
+      populatedTracks.push(st);
+    });
+
+    if (!aluno || populatedTracks.length === 0) {
+      areasGrid.innerHTML = `<div class="col-span-full p-4 rounded-xl bg-slate-900/60 border border-slate-800 text-xs text-slate-400">Entre com sua conta de aluno (ou selecione um perfil no Modo Demo) para visualizar seu Radar por Área / Trilha com base nas suas notas.</div>`;
+    } else {
+      populatedTracks.sort((a, b) => (b.avgDelta ?? -99) - (a.avgDelta ?? -99));
+      areasGrid.innerHTML = populatedTracks.map(st => {
+        const dVal = st.avgDelta;
+        const badge = dVal === null
+          ? { text: 'Sem ref.', cls: 'bg-slate-800 text-slate-300 border-slate-700' }
+          : dVal >= 0.4
+            ? { text: `🟢 Base forte (+${fmtNum(dVal)})`, cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' }
+            : dVal >= -0.5
+              ? { text: `🟡 Na média (${dVal >= 0 ? '+' : ''}${fmtNum(dVal)})`, cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' }
+              : { text: `🔴 Reforçar (${fmtNum(dVal)})`, cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30' };
+        const recentTags = [...st.items]
+          .sort((a, b) => (b.semestreOrdem || 0) - (a.semestreOrdem || 0))
+          .slice(0, 4)
+          .map(x => `<span class="px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-800 text-[10px] text-slate-300">${escapeHtml(x.nome)} <strong class="text-white">${fmtNum(x.notaEfetiva)}</strong></span>`)
+          .join('');
+        return `
+          <div class="p-3.5 rounded-xl bg-slate-900/65 border border-slate-800 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-bold text-xs text-white flex items-center gap-1.5 truncate">
+                <i data-lucide="${st.icon}" class="w-3.5 h-3.5 ${st.color} shrink-0"></i>
+                <span class="truncate">${escapeHtml(st.label)}</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-md border text-[10px] font-bold font-mono-numbers shrink-0 ${badge.cls}">${badge.text}</span>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-400">
+              <span>Sua média na área: <strong class="text-slate-100 font-mono-numbers">${fmtNum(st.avgNote)}</strong></span>
+              <span>${st.items.length} matéria(s)</span>
+            </div>
+            <div class="flex flex-wrap gap-1 pt-1">${recentTags}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // 2. Termômetro de Afinidade com a Engenharia Selecionada
+    if (affinityBanner) {
+      const affTracks = COURSE_AFFINITY_TRACKS[selectedCourse] || ['calculo', 'fisica_ondas'];
+      const affItems = myDiscs.filter(d => {
+        const trs = classifyDisciplineTracks(d.grupoEquivalente || d.nome);
+        return trs.some(t => affTracks.includes(t));
+      });
+      const affDeltas = affItems.map(x => x.delta).filter(v => v !== null && v !== undefined && !isNaN(v)).map(Number);
+      if (aluno && affDeltas.length > 0) {
+        const meanD = r2(affDeltas.reduce((a, b) => a + b, 0) / affDeltas.length);
+        const label = meanD >= 0.4
+          ? '🟢 Alta afinidade com a base desta engenharia'
+          : (meanD >= -0.4 ? '🟡 Afinidade equilibrada com a média da turma' : '🔴 Atenção: base histórica abaixo da média nesta engenharia');
+        const trNames = affTracks.map(id => ACADEMIC_TRACKS.find(t => t.id === id)?.label).filter(Boolean).join(', ');
+        affinityBanner.innerHTML = `
+          <div>
+            <div class="font-extrabold text-white">Afinidade estimada com ${escapeHtml(selectedCourse)}: <span class="font-mono-numbers">${meanD >= 0 ? '+' : ''}${fmtNum(meanD)}</span> vs turma</div>
+            <div class="text-[11px] text-slate-300 mt-0.5">${label} · Base analisada: ${escapeHtml(trNames)} (${affDeltas.length} matérias cursadas).</div>
+          </div>
+        `;
+        affinityBanner.classList.remove('hidden');
+      } else {
+        affinityBanner.classList.add('hidden');
+      }
+    }
+
+    // 3. Montar grade dos Próximos Semestres (usando médias reais de turma_disciplina_stats ou catálogo local)
+    const curOrd = buildSemesterOrder(CURRENT_SEM);
+    const allStats = (crossTurmaStatsState.allRows && crossTurmaStatsState.allRows.length > 0)
+      ? crossTurmaStatsState.allRows
+      : (DATA.disciplinas || []).map(d => ({
+          turma_id: ACTIVE_TURMA.id,
+          turma_nome: ACTIVE_TURMA.nome,
+          semestre: d.semestre,
+          codigo: d.codigo,
+          nome: d.nome,
+          grupo_equivalente: d.grupoEquivalente || d.nome,
+          curso_label: d.cursoLabel || (d.militar ? 'Militar' : 'Básico / Comum'),
+          militar: d.militar,
+          qtd_alunos: d.qtdAlunos || 0,
+          media: d.media
+        }));
+
+    const courseMatchesRow = (row, courseName) => {
+      if (row.militar) return false;
+      const semOrd = buildSemesterOrder(row.semestre);
+      const lbl = String(row.curso_label || '').trim();
+      if (semOrd <= 4) {
+        return !lbl || lbl === 'Básico' || lbl === 'Básico / Comum' || lbl === 'Ciclo Básico' || lbl.includes(courseName);
+      }
+      if (!lbl) return false;
+      if (lbl === 'Básico / Comum') return true;
+      return lbl.split(',').map(s => s.trim().toLowerCase()).includes(courseName.toLowerCase());
+    };
+
+    const futureRows = allStats.filter(r => buildSemesterOrder(r.semestre) > curOrd && courseMatchesRow(r, selectedCourse));
+    const isExploringSameSemesters = futureRows.length === 0;
+    const rowsToShow = isExploringSameSemesters
+      ? allStats.filter(r => buildSemesterOrder(r.semestre) >= 5 && courseMatchesRow(r, selectedCourse))
+      : futureRows;
+
+    if (headingEl) {
+      headingEl.textContent = isExploringSameSemesters
+        ? `Explorar Grade do 3º Ano • ${selectedCourse}`
+        : `Próximos Semestres • ${selectedCourse}`;
+    }
+
+    if (rowsToShow.length === 0) {
+      semContainer.innerHTML = `
+        <div class="p-4 rounded-xl bg-slate-900/60 border border-slate-800 text-xs text-slate-400">
+          Ainda não há estatísticas de semestres futuros publicadas para <strong>${escapeHtml(selectedCourse)}</strong>. Assim que os dados das turmas mais avançadas forem publicados, as matérias e médias reais aparecerão aqui automaticamente.
+        </div>`;
+      refreshIcons();
+      return;
+    }
+
+    // Agrupar por semestre e consolidar por nome/grupo equivalente
+    const bySem = new Map();
+    rowsToShow.forEach(r => {
+      if (!bySem.has(r.semestre)) bySem.set(r.semestre, new Map());
+      const gKey = r.grupo_equivalente || r.nome;
+      const semMap = bySem.get(r.semestre);
+      if (!semMap.has(gKey)) {
+        semMap.set(gKey, { nome: r.nome, grupo: gKey, codigo: r.codigo, curso_label: r.curso_label, wSum: 0, wCnt: 0, turmas: new Set() });
+      }
+      const entry = semMap.get(gKey);
+      if (r.media !== null && r.media !== undefined) {
+        const w = Number(r.qtd_alunos) || 1;
+        entry.wSum += Number(r.media) * w;
+        entry.wCnt += w;
+      }
+      if (r.turma_nome) entry.turmas.add(r.turma_nome);
+    });
+
+    const noticeHtml = isExploringSameSemesters
+      ? `<div class="p-3 rounded-xl bg-blue-500/10 border border-blue-500/30 text-xs text-blue-200">Você já está no semestre mais avançado publicado no banco (<strong>${escapeHtml(CURRENT_SEM)}</strong>). Abaixo você pode explorar a grade real do 3º ano de <strong>${escapeHtml(selectedCourse)}</strong>; quando dados do 4º/5º ano forem publicados, eles aparecerão aqui automaticamente.</div>`
+      : '';
+
+    const semsSorted = [...bySem.keys()].sort((a, b) => buildSemesterOrder(a) - buildSemesterOrder(b));
+    semContainer.innerHTML = noticeHtml + semsSorted.map(sem => {
+      const items = [...bySem.get(sem).values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      const cardsHtml = items.map(it => {
+        const histAvg = it.wCnt > 0 ? r2(it.wSum / it.wCnt) : null;
+        const prereqTrackIds = getPrerequisiteTracksForSubject(it.grupo || it.nome);
+        const myBaseSubjects = myDiscs
+          .filter(d => classifyDisciplineTracks(d.grupoEquivalente || d.nome).some(t => prereqTrackIds.includes(t)))
+          .sort((a, b) => (b.semestreOrdem || 0) - (a.semestreOrdem || 0))
+          .slice(0, 3);
+
+        const baseDeltas = myBaseSubjects.map(x => x.delta).filter(v => v !== null && v !== undefined && !isNaN(v)).map(Number);
+        const baseMeanD = baseDeltas.length ? r2(baseDeltas.reduce((a, b) => a + b, 0) / baseDeltas.length) : null;
+
+        const prepBadge = baseMeanD === null
+          ? ''
+          : baseMeanD >= 0.4
+            ? `<span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">🟢 Base forte (${baseMeanD >= 0 ? '+' : ''}${fmtNum(baseMeanD)})</span>`
+            : baseMeanD >= -0.5
+              ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-bold">🟡 Na média (${baseMeanD >= 0 ? '+' : ''}${fmtNum(baseMeanD)})</span>`
+              : `<span class="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[10px] font-bold">🔴 Reforçar base (${fmtNum(baseMeanD)})</span>`;
+
+        const baseChipsHtml = myBaseSubjects.length > 0
+          ? myBaseSubjects.map(b => {
+              const bd = (b.delta !== null && b.delta !== undefined) ? ` (${b.delta >= 0 ? '+' : ''}${fmtNum(b.delta)})` : '';
+              return `<span class="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] text-slate-300">${escapeHtml(b.nome)}: <strong class="text-white">${fmtNum(b.notaEfetiva)}</strong><span class="text-slate-400">${bd}</span></span>`;
+            }).join('')
+          : `<span class="text-[10.5px] text-slate-500">Sem matérias-base diretas cursadas ainda.</span>`;
+
+        const avgCls = histAvg === null ? 'text-slate-400' : (histAvg >= 7.5 ? 'text-emerald-300' : (histAvg >= 6.0 ? 'text-blue-300' : 'text-amber-300'));
+        return `
+          <div class="p-3.5 rounded-xl bg-slate-900/65 border border-slate-800 space-y-2">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-extrabold text-white">${escapeHtml(it.nome)}</div>
+                <div class="text-[10px] text-slate-400 font-mono-numbers">${escapeHtml(it.codigo)}${it.turmas.size ? ` · Ref.: ${escapeHtml([...it.turmas].join(', '))}` : ''}</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-[10.5px] font-bold font-mono-numbers ${avgCls}">Média hist.: ${histAvg !== null ? fmtNum(histAvg) : '-'}</span>
+                ${prepBadge}
+              </div>
+            </div>
+            <div class="space-y-1 pt-1 border-t border-slate-800/70">
+              <div class="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Parecida com / Base no seu histórico:</div>
+              <div class="flex flex-wrap gap-1">${baseChipsHtml}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="space-y-2.5">
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-1 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 text-xs font-extrabold font-mono-numbers">Semestre ${escapeHtml(sem)}</span>
+            <span class="text-xs text-slate-400">${items.length} disciplina(s)</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${cardsHtml}</div>
+        </div>
+      `;
+    }).join('');
+    refreshIcons();
   }
 
   // Initial Run
