@@ -20,6 +20,7 @@ import csv
 from datetime import datetime, timezone
 import gzip
 import json
+import math
 import os
 import re
 import sys
@@ -225,12 +226,50 @@ def upload_turma_dataset_to_storage(base_url: str, service_key: str, turma_id: s
         discs = parsed.get("disciplinas") or []
         alunos_list = parsed.get("alunos") or []
         disc_courses: dict[tuple[str, str], set[str]] = {}
+        disc_entries: dict[tuple[str, str], list[dict]] = {}
+        grupo_deltas: dict[tuple[int, str], dict[int, float]] = {}
+
+        def _sem_ord(sem_str: str, fallback_ord: int = 0) -> int:
+            if fallback_ord:
+                return int(fallback_ord)
+            m = re.match(r"^(\d+)\.(\d+)$", str(sem_str or "").strip())
+            if m:
+                return int(m.group(1)) * 2 - (1 if int(m.group(2)) == 1 else 0)
+            return 0
+
         for al in alunos_list:
             c_name = str(al.get("curso") or "").strip()
+            al_num = int(al.get("numero") or 0)
             for ad in (al.get("disciplinas") or []):
-                k = (str(ad.get("semestre") or ""), str(ad.get("codigo") or ""))
+                sem_ad = str(ad.get("semestre") or "")
+                cod_ad = str(ad.get("codigo") or "")
+                k = (sem_ad, cod_ad)
                 if c_name:
                     disc_courses.setdefault(k, set()).add(c_name)
+                disc_entries.setdefault(k, []).append(ad)
+                if not ad.get("militar") and ad.get("delta") is not None and al_num:
+                    g_eq = str(ad.get("grupoEquivalente") or ad.get("nome") or "").strip()
+                    ord_ad = _sem_ord(sem_ad, ad.get("semestreOrdem") or 0)
+                    if g_eq and ord_ad > 0:
+                        grupo_deltas.setdefault((ord_ad, g_eq), {})[al_num] = float(ad["delta"])
+
+        def _pearson_corr(m1: dict[int, float], m2: dict[int, float]) -> tuple[float | None, int]:
+            common = [k for k in m1 if k in m2]
+            n_common = len(common)
+            if n_common < 8:
+                return None, n_common
+            x = [m1[k] for k in common]
+            y = [m2[k] for k in common]
+            mx = sum(x) / n_common
+            my = sum(y) / n_common
+            sx = sum((xi - mx) ** 2 for xi in x)
+            sy = sum((yi - my) ** 2 for yi in y)
+            den = math.sqrt(sx * sy)
+            if den <= 1e-12:
+                return None, n_common
+            num = sum((xi - mx) * (yi - my) for xi, yi in zip(x, y))
+            return num / den, n_common
+
         if discs:
             stat_rows = []
             for d in discs:
@@ -249,6 +288,41 @@ def upload_turma_dataset_to_storage(base_url: str, service_key: str, turma_id: s
                     c_lbl = "Básico / Comum"
                 else:
                     c_lbl = str(d.get("ciclo") or "Básico")
+
+                entries = disc_entries.get((sem_s, cod_s), [])
+                total_e = len(entries)
+                closed_e = [e for e in entries if not e.get("isParcial") and e.get("notaEfetiva") is not None]
+                taxa_aprov_direta = None
+                if len(closed_e) > 0 and len(closed_e) >= math.ceil(total_e * 0.5):
+                    direct_ok = sum(
+                        1 for e in closed_e
+                        if e.get("erp") is None
+                        and e.get("ero") is None
+                        and str(e.get("situacao") or "") not in ("Reprovado", "Exame")
+                        and float(e["notaEfetiva"]) >= 5.0
+                    )
+                    taxa_aprov_direta = round((direct_ok / len(closed_e)) * 100.0, 1)
+
+                correlacoes: list[dict] = []
+                g_cur = str(d.get("grupoEquivalente") or d.get("nome") or "").strip()
+                cur_ord = _sem_ord(sem_s, d.get("semestreOrdem") or 0)
+                if not d.get("militar") and g_cur and cur_ord > 1:
+                    cur_deltas = grupo_deltas.get((cur_ord, g_cur), {})
+                    if len(cur_deltas) >= 8:
+                        best_by_prev_group: dict[str, tuple[float, int]] = {}
+                        for (prev_ord, prev_grp), prev_deltas in grupo_deltas.items():
+                            if prev_ord >= cur_ord or prev_grp == g_cur:
+                                continue
+                            r_val, n_c = _pearson_corr(cur_deltas, prev_deltas)
+                            if r_val is not None and r_val >= 0.35:
+                                prev_best = best_by_prev_group.get(prev_grp)
+                                if not prev_best or r_val > prev_best[0]:
+                                    best_by_prev_group[prev_grp] = (r_val, n_c)
+                        correlacoes = [
+                            {"nome": prev_grp, "r": round(rv, 2), "n": nc}
+                            for prev_grp, (rv, nc) in sorted(best_by_prev_group.items(), key=lambda item: item[1][0], reverse=True)[:3]
+                        ]
+
                 stat_rows.append({
                     "turma_id": turma_id,
                     "turma_nome": tname,
@@ -264,14 +338,18 @@ def upload_turma_dataset_to_storage(base_url: str, service_key: str, turma_id: s
                     "desvio_padrao": d.get("desvioPadrao"),
                     "menor_nota": d.get("menorNota"),
                     "maior_nota": d.get("maiorNota"),
+                    "taxa_aprovacao_direta": taxa_aprov_direta,
+                    "correlacoes": correlacoes,
                     "updated_at": now_iso,
                 })
             if stat_rows:
                 try:
                     sb_request(base_url, service_key, "POST", "/rest/v1/turma_disciplina_stats?on_conflict=turma_id,semestre,codigo", stat_rows)
                 except Exception as exc_col:
-                    if "curso_label" in str(exc_col):
-                        fallback_rows = [{k: v for k, v in r.items() if k != "curso_label"} for r in stat_rows]
+                    err_s = str(exc_col)
+                    missing = [col for col in ("taxa_aprovacao_direta", "correlacoes", "curso_label") if col in err_s]
+                    if missing:
+                        fallback_rows = [{k: v for k, v in r.items() if k not in missing} for r in stat_rows]
                         sb_request(base_url, service_key, "POST", "/rest/v1/turma_disciplina_stats?on_conflict=turma_id,semestre,codigo", fallback_rows)
                     else:
                         raise

@@ -1342,3 +1342,7 @@ using (
     )
   )
 );
+
+-- 20. Métricas Estatísticas Agregadas (Taxa de Aprovação Direta e Correlações Empíricas)
+alter table public.turma_disciplina_stats add column if not exists taxa_aprovacao_direta numeric(5,2);
+alter table public.turma_disciplina_stats add column if not exists correlacoes jsonb not null default '[]'::jsonb;
