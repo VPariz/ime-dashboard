@@ -895,16 +895,27 @@ document.addEventListener('DOMContentLoaded', () => {
     let mustChangePassword = false;
     let acceptedTermsAt = null;
     let imeVerifiedAt = null;
+    let tempAdminUntil = null;
     let hasRoleRow = false;
     let turmas = [];
 
     // 1. Buscar papel, matrícula, troca obrigatória, aceite do Termo e vínculo 2FA @ime.eb.br
     try {
-      const { data: roleRow, error: roleErr } = await sb
+      let { data: roleRow, error: roleErr } = await sb
         .from('user_roles')
-        .select('role, turma_id, aluno_numero, username, must_change_password, accepted_terms_at, ime_email, ime_verified_at')
+        .select('role, turma_id, aluno_numero, username, must_change_password, accepted_terms_at, ime_email, ime_verified_at, temp_admin_until')
         .eq('user_id', user.id)
         .maybeSingle();
+
+      if (roleErr && /temp_admin_until/i.test(roleErr.message || '')) {
+        const retry = await sb
+          .from('user_roles')
+          .select('role, turma_id, aluno_numero, username, must_change_password, accepted_terms_at, ime_email, ime_verified_at')
+          .eq('user_id', user.id)
+          .maybeSingle();
+        roleRow = retry.data;
+        roleErr = retry.error;
+      }
 
       if (!roleErr && roleRow) {
         hasRoleRow = true;
@@ -915,6 +926,7 @@ document.addEventListener('DOMContentLoaded', () => {
         mustChangePassword = Boolean(roleRow.must_change_password);
         acceptedTermsAt = roleRow.accepted_terms_at || null;
         imeVerifiedAt = roleRow.ime_verified_at || null;
+        tempAdminUntil = roleRow.temp_admin_until || null;
       } else if (!roleErr && !roleRow) {
         if (isValidImeInstitutionalEmail(googleEmail)) {
           await promptGoogleOnboardingClaim(sb, googleEmail);
@@ -990,11 +1002,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Selecionar turma ativa
+    const hasTempAdmin = Boolean(tempAdminUntil && new Date(tempAdminUntil).getTime() > Date.now());
     let preferredTurmaId = null;
     try { preferredTurmaId = sessionStorage.getItem('ime_super_turma'); } catch {}
     let activeTurma = null;
     if (turmas.length > 0) {
-      activeTurma = turmas.find(t => t.id === (role === 'super_admin' && preferredTurmaId ? preferredTurmaId : userTurmaId))
+      activeTurma = turmas.find(t => t.id === ((role === 'super_admin' || hasTempAdmin) && preferredTurmaId ? preferredTurmaId : userTurmaId))
         || turmas[0];
     } else {
       activeTurma = {
@@ -1132,7 +1145,8 @@ document.addEventListener('DOMContentLoaded', () => {
         isStarterEmpty,
         publicAlunoNumeros,
         activeAlunoNumeros,
-        authorizedProfiles
+        authorizedProfiles,
+        tempAdminUntil
       }
     };
   }
@@ -1594,6 +1608,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const USER_ROLE = sessionMeta.role || (sessionMeta.mode === 'demo' ? 'demo' : 'viewer');
     const IS_SUPER_ADMIN = USER_ROLE === 'super_admin';
+    const TEMP_ADMIN_EXPIRES_MS = sessionMeta.tempAdminUntil ? new Date(sessionMeta.tempAdminUntil).getTime() : 0;
+    const IS_TEMP_ADMIN_VIEW = Boolean(!IS_SUPER_ADMIN && TEMP_ADMIN_EXPIRES_MS > Date.now());
     const CAN_MANAGE_GRADES = USER_ROLE === 'gestor' || USER_ROLE === 'super_admin' || sessionMeta.mode === 'demo';
     const MY_ALUNO_NUM = sessionMeta.alunoNumero ?? null;
     const publicProfileSet = new Set((sessionMeta.publicAlunoNumeros || []).map(Number));
@@ -1603,7 +1619,36 @@ document.addEventListener('DOMContentLoaded', () => {
     let demoCareerViewAs = 'gestor'; // 'gestor' | 'viewer' (apenas Modo Demo)
 
     function isEffectiveAdminView() {
-      return IS_SUPER_ADMIN && superAdminViewAs === 'admin';
+      return (IS_SUPER_ADMIN && superAdminViewAs === 'admin')
+        || (IS_TEMP_ADMIN_VIEW && TEMP_ADMIN_EXPIRES_MS > Date.now());
+    }
+
+    if (IS_TEMP_ADMIN_VIEW) {
+      const appShellEl = document.getElementById('appShell');
+      if (appShellEl && !document.getElementById('tempAdminCountdownBanner')) {
+        const banner = document.createElement('div');
+        banner.id = 'tempAdminCountdownBanner';
+        banner.className = 'bg-amber-500/15 border-b border-amber-500/35 text-amber-200 text-xs font-bold text-center py-1.5 px-3';
+        appShellEl.insertBefore(banner, appShellEl.firstChild);
+        const tick = () => {
+          const remMs = TEMP_ADMIN_EXPIRES_MS - Date.now();
+          if (remMs <= 0) {
+            banner.textContent = '⏱️ Tempo de visualização temporária encerrado. Voltando ao modo normal...';
+            setTimeout(() => window.location.reload(), 1200);
+            return false;
+          }
+          const totalSec = Math.ceil(remMs / 1000);
+          const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+          const secs = String(totalSec % 60).padStart(2, '0');
+          banner.textContent = `⏱️ Visão Temporária de Auditoria (somente leitura) — volta ao normal em ${mins}:${secs}`;
+          return true;
+        };
+        if (tick()) {
+          const iv = setInterval(() => {
+            if (!tick()) clearInterval(iv);
+          }, 1000);
+        }
+      }
     }
 
     function isOwnStudentRecord(aluno) {
@@ -1634,6 +1679,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function canViewStudentIdentity(aluno, { forcePersonal = false } = {}) {
       if (!aluno) return false;
       if (isOwnStudentRecord(aluno)) return true;
+      if (isEffectiveAdminView()) return true;
       return isStudentPublicToPeers(aluno);
     }
 
@@ -1645,6 +1691,13 @@ document.addEventListener('DOMContentLoaded', () => {
           return `${aluno.nome} (Você · Anônimo)`;
         }
         return aluno.nome;
+      }
+      if (isEffectiveAdminView() && sessionMeta.mode === 'supabase') {
+        const isPub = isStudentPublicToPeers(aluno);
+        const isAct = activeStudentSet.has(Number(aluno.numero));
+        if (isPub) return `${aluno.nome} (#${aluno.numero} · 👁️)`;
+        if (isAct) return `Aluno #${aluno.numero} (${aluno.nome} · 🔒)`;
+        return `Aluno #${aluno.numero} (${aluno.nome} · 💤)`;
       }
       if (isStudentPublicToPeers(aluno)) return aluno.nome;
       return `Aluno #${aluno.numero}`;
@@ -1962,7 +2015,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const selectTurmaHeader = document.getElementById('selectTurmaHeader');
     const headerTurmaBadge = document.getElementById('headerTurmaBadge');
     const headerSemestreBadge = document.getElementById('headerSemestreBadge');
-    if ((IS_SUPER_ADMIN || sessionMeta.mode === 'demo') && VISIBLE_TURMAS.length > 0 && selectTurmaHeader) {
+    if ((IS_SUPER_ADMIN || IS_TEMP_ADMIN_VIEW || sessionMeta.mode === 'demo') && VISIBLE_TURMAS.length > 0 && selectTurmaHeader) {
       selectTurmaHeader.innerHTML = VISIBLE_TURMAS.map(t =>
         `<option value="${t.id}" ${t.id === ACTIVE_TURMA.id ? 'selected' : ''}>${t.nome} (${t.semestre_atual})</option>`
       ).join('');
@@ -7546,14 +7599,19 @@ document.addEventListener('DOMContentLoaded', () => {
           `<option value="" ${!selected ? 'selected' : ''}>Todas</option>` +
           VISIBLE_TURMAS.map(t => `<option value="${escapeHtml(t.id)}" ${t.id === selected ? 'selected' : ''}>${escapeHtml(t.nome)}</option>`).join('');
 
-        const activeRows = (roles || []).map(u => `
+        const activeRows = (roles || []).map(u => {
+          const tempMs = u.temp_admin_until ? new Date(u.temp_admin_until).getTime() : 0;
+          const tempActive = tempMs > Date.now();
+          const tempRemMin = tempActive ? Math.max(1, Math.ceil((tempMs - Date.now()) / 60000)) : 0;
+          return `
           <div class="p-2.5 space-y-1.5" data-sa-user-row="${escapeHtml(u.user_id)}">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
-                <div class="font-bold text-slate-100 truncate">${escapeHtml(u.username || u.email)}${u.must_change_password ? ' <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">1º Acesso</span>' : ''}</div>
+                <div class="font-bold text-slate-100 truncate">${escapeHtml(u.username || u.email)}${u.must_change_password ? ' <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">1º Acesso</span>' : ''}${tempActive ? ` <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40">⏱️ Admin Temp (${tempRemMin}m)</span>` : ''}</div>
                 <div class="text-[10px] text-slate-400 truncate">${escapeHtml(u.email)}</div>
               </div>
               <div class="flex items-center gap-1 shrink-0">
+                ${u.role !== 'super_admin' ? `<button type="button" data-temp-admin="${escapeHtml(u.user_id)}" data-temp-active="${tempActive ? '1' : '0'}" class="text-[10px] ${tempActive ? 'text-purple-200 bg-purple-500/25 border-purple-500/40' : 'text-cyan-300 bg-cyan-500/15 border-cyan-500/30'} hover:opacity-90 px-2 py-1 rounded border font-semibold" title="Conceder ou revogar visão temporária de admin (somente leitura)">${tempActive ? 'Revogar Temp' : '⏱️ Admin Temp'}</button>` : ''}
                 <button type="button" data-reset-pw="${escapeHtml(u.user_id)}" class="text-[10px] text-amber-300 hover:text-amber-200 px-2 py-1 rounded bg-amber-500/15 border border-amber-500/30 font-semibold" title="Redefinir senha para padrão e exigir troca">Resetar Senha</button>
                 <button type="button" data-del-role="${escapeHtml(u.user_id)}" class="text-[10px] text-rose-400 hover:text-rose-300 px-2 py-1 rounded bg-rose-500/10">Remover</button>
               </div>
@@ -7570,8 +7628,8 @@ document.addEventListener('DOMContentLoaded', () => {
               <input type="number" data-edit-num="${escapeHtml(u.user_id)}" value="${u.aluno_numero ?? ''}" placeholder="Nº Matr." class="w-20 text-[11px] font-mono-numbers bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-slate-200">
               <button type="button" data-save-role="${escapeHtml(u.user_id)}" class="text-[10.5px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">Salvar</button>
             </div>
-          </div>
-        `).join('');
+          </div>`;
+        }).join('');
 
         const wlRows = (wl || []).map(w => `
           <div class="p-2 flex items-center justify-between gap-2 bg-slate-900/40">
@@ -7600,6 +7658,32 @@ document.addEventListener('DOMContentLoaded', () => {
               setGestaoStatus(`Erro ao atualizar usuário: ${error.message}`, 'err');
             } else {
               setGestaoStatus(`Permissões atualizadas (${nextRole}${turma_id ? ` · ${turma_id}` : ''}).`, 'ok');
+              loadUsersList();
+            }
+          });
+        });
+
+        box.querySelectorAll('button[data-temp-admin]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const uid = btn.getAttribute('data-temp-admin');
+            const isActive = btn.getAttribute('data-temp-active') === '1';
+            let mins = 0;
+            if (!isActive) {
+              const raw = window.prompt('Por quantos minutos liberar a visão temporária de admin (somente leitura, 1 a 120)?', '10');
+              if (raw === null) return;
+              mins = parseInt(raw, 10);
+              if (!Number.isFinite(mins) || mins <= 0) return;
+            }
+            const { error } = await sessionMeta.sb.rpc('grant_temp_admin_access', {
+              p_target_user_id: uid,
+              p_minutes: mins
+            });
+            if (error) {
+              setGestaoStatus(`Erro ao configurar acesso temporário: ${error.message}`, 'err');
+            } else {
+              setGestaoStatus(mins > 0
+                ? `Visão temporária de admin liberada por ${mins} min (expira automaticamente).`
+                : 'Acesso temporário revogado.', 'ok');
               loadUsersList();
             }
           });

@@ -35,6 +35,7 @@ alter table public.user_roles add column if not exists must_change_password bool
 alter table public.user_roles add column if not exists accepted_terms_at timestamptz;
 alter table public.user_roles add column if not exists ime_email text;
 alter table public.user_roles add column if not exists ime_verified_at timestamptz;
+alter table public.user_roles add column if not exists temp_admin_until timestamptz;
 create unique index if not exists user_roles_ime_email_unique
   on public.user_roles (lower(ime_email))
   where ime_email is not null;
@@ -1146,3 +1147,136 @@ end;
 $$;
 
 grant execute on function public.claim_student_google_account(text, integer) to authenticated;
+
+-- 18. Acesso Temporário de Visualização Admin (somente leitura com expiração automática no Postgres)
+create or replace function public.has_temp_admin_view()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.user_roles
+    where user_id = auth.uid()
+      and temp_admin_until is not null
+      and temp_admin_until > now()
+  );
+$$;
+
+grant execute on function public.has_temp_admin_view() to authenticated;
+
+create or replace function public.grant_temp_admin_access(
+  p_target_user_id uuid,
+  p_minutes integer default 10
+)
+returns timestamptz
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_until timestamptz;
+begin
+  if public.get_my_role() <> 'super_admin' then
+    raise exception 'Apenas Super Admin pode conceder acesso temporário.';
+  end if;
+
+  if p_minutes is null or p_minutes <= 0 then
+    update public.user_roles
+    set temp_admin_until = null
+    where user_id = p_target_user_id;
+    return null;
+  end if;
+
+  v_until := now() + make_interval(mins => least(greatest(p_minutes, 1), 120));
+  update public.user_roles
+  set temp_admin_until = v_until
+  where user_id = p_target_user_id;
+
+  return v_until;
+end;
+$$;
+
+grant execute on function public.grant_temp_admin_access(uuid, integer) to authenticated;
+
+-- Atualizar policies de leitura (SELECT) para respeitar has_temp_admin_view() sem liberar escrita
+drop policy if exists "turmas_select" on public.turmas;
+create policy "turmas_select"
+on public.turmas for select to authenticated
+using (
+  public.get_my_role() = 'super_admin'
+  or public.has_temp_admin_view()
+  or id = public.get_my_turma_id()
+);
+
+drop policy if exists "student_profiles_select" on public.student_profiles;
+create policy "student_profiles_select"
+on public.student_profiles for select to authenticated
+using (
+  public.get_my_role() = 'super_admin'
+  or public.has_temp_admin_view()
+  or (
+    turma_id = public.get_my_turma_id()
+    and (
+      perfil_publico = true
+      or (public.get_my_aluno_numero() is not null and aluno_numero = public.get_my_aluno_numero())
+    )
+  )
+);
+
+create or replace function public.get_turma_visibility_flags(p_turma_id text)
+returns table (
+  aluno_numero integer,
+  ativo_no_painel boolean,
+  perfil_publico boolean
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select sp.aluno_numero, sp.ativo_no_painel, sp.perfil_publico
+  from public.student_profiles sp
+  where sp.turma_id = p_turma_id
+    and (
+      public.get_my_role() = 'super_admin'
+      or public.has_temp_admin_view()
+      or p_turma_id = public.get_my_turma_id()
+    );
+$$;
+
+drop policy if exists "ime_private_select" on storage.objects;
+create policy "ime_private_select"
+on storage.objects for select to authenticated
+using (
+  bucket_id = 'ime-private'
+  and (
+    public.get_my_role() = 'super_admin'
+    or public.has_temp_admin_view()
+    or (
+      public.get_my_role() in ('viewer', 'gestor')
+      and (
+        (storage.foldername(name))[1] = public.get_my_turma_id()
+        or (
+          (storage.foldername(name))[1] = 'avatars'
+          and (storage.foldername(name))[2] = public.get_my_turma_id()
+          and (
+            (
+              public.get_my_aluno_numero() is not null
+              and split_part(storage.filename(name), '.', 1) = public.get_my_aluno_numero()::text
+            )
+            or (
+              split_part(storage.filename(name), '.', 1) ~ '^[0-9]+$'
+              and public.is_student_profile_public(
+                (storage.foldername(name))[2],
+                split_part(storage.filename(name), '.', 1)::integer
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+);
