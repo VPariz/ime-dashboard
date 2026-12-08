@@ -8615,15 +8615,30 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // 2. Notas pessoais do semestre atual
+    // 2. Notas pessoais do semestre atual (notas oficiais do JSON têm prioridade absoluta e ficam travadas)
+    const officialByCod = new Map(curDiscs.map(d => [d.codigo, d]));
     const nextGrades = {};
     curDiscs.forEach(d => {
+      const offVe = d.mve ?? d.ve;
       nextGrades[d.codigo] = {
-        ve_items: normalizeVeItems(null, d.ve),
+        ve_items: normalizeVeItems(null, offVe),
         vc: d.vc !== null && d.vc !== undefined ? Number(d.vc) : null,
         vf: d.vf !== null && d.vf !== undefined ? Number(d.vf) : null
       };
     });
+
+    const mergeDraftIntoOfficial = (cod, rec) => {
+      const off = officialByCod.get(cod);
+      const hasOffVe = off && (off.mve ?? off.ve) !== null && (off.mve ?? off.ve) !== undefined;
+      const hasOffVc = off && off.vc !== null && off.vc !== undefined;
+      const hasOffVf = off && off.vf !== null && off.vf !== undefined;
+      const prev = nextGrades[cod] || { ve_items: normalizeVeItems(null, null), vc: null, vf: null };
+      nextGrades[cod] = {
+        ve_items: hasOffVe ? prev.ve_items : normalizeVeItems(rec?.ve_items, null),
+        vc: hasOffVc ? prev.vc : (rec?.vc !== null && rec?.vc !== undefined && rec?.vc !== '' ? Number(rec.vc) : null),
+        vf: hasOffVf ? prev.vf : (rec?.vf !== null && rec?.vf !== undefined && rec?.vf !== '' ? Number(rec.vf) : null)
+      };
+    };
 
     if (sessionMeta.mode === 'supabase' && sessionMeta.sb) {
       try {
@@ -8633,31 +8648,27 @@ document.addEventListener('DOMContentLoaded', () => {
           .eq('turma_id', ACTIVE_TURMA.id)
           .eq('semestre', CURRENT_SEM)
           .eq('aluno_numero', aluno.numero);
-        (rows || []).forEach(r => {
-          nextGrades[r.codigo] = {
-            ve_items: normalizeVeItems(r.ve_items, null),
-            vc: r.vc !== null && r.vc !== undefined ? Number(r.vc) : null,
-            vf: r.vf !== null && r.vf !== undefined ? Number(r.vf) : null
-          };
-        });
+        (rows || []).forEach(r => mergeDraftIntoOfficial(r.codigo, r));
       } catch {}
     } else {
       try {
         const raw = localStorage.getItem(getMpGradesStorageKey(aluno.numero));
         if (raw) {
           const parsed = JSON.parse(raw);
-          Object.entries(parsed || {}).forEach(([cod, rec]) => {
-            nextGrades[cod] = {
-              ve_items: normalizeVeItems(rec?.ve_items, null),
-              vc: rec?.vc !== null && rec?.vc !== undefined && rec?.vc !== '' ? Number(rec.vc) : null,
-              vf: rec?.vf !== null && rec?.vf !== undefined && rec?.vf !== '' ? Number(rec.vf) : null
-            };
-          });
+          Object.entries(parsed || {}).forEach(([cod, rec]) => mergeDraftIntoOfficial(cod, rec));
         }
       } catch {}
     }
     mpState.grades = nextGrades;
     mpState.dirtyGrades = false;
+
+    if (!crossTurmaStatsState.loaded && !crossTurmaStatsState.loading) {
+      loadCrossTurmaDisciplinaStats().then(() => {
+        if (state.currentTab === 'meu-painel' && getEffectiveAlunoNumero() === Number(aluno.numero)) {
+          renderMeuPainelGrades(aluno);
+        }
+      }).catch(() => {});
+    }
 
     // 3. Calendário do grupo
     await loadMeuPainelCalendar(aluno);
@@ -8893,23 +8904,79 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const getDiscBenchmarks = (d) => {
+      const catEntry = (DATA.disciplinas || []).find(x => x.codigo === d.codigo && x.semestre === CURRENT_SEM);
+      const turmaAvg = (d.mediaTurma !== null && d.mediaTurma !== undefined)
+        ? Number(d.mediaTurma)
+        : (catEntry && catEntry.media !== null && catEntry.media !== undefined ? Number(catEntry.media) : null);
+
+      let prevAvg = null;
+      const histRows = (crossTurmaStatsState.allRows || []).filter(r =>
+        r.turma_id !== ACTIVE_TURMA.id &&
+        r.media !== null && r.media !== undefined &&
+        (r.codigo === d.codigo || (d.grupoEquivalente && r.grupo_equivalente === d.grupoEquivalente))
+      );
+      if (histRows.length > 0) {
+        let wSum = 0, wCnt = 0;
+        histRows.forEach(r => {
+          const w = Number(r.qtd_alunos) || 1;
+          wSum += Number(r.media) * w;
+          wCnt += w;
+        });
+        if (wCnt > 0) prevAvg = r2(wSum / wCnt);
+      }
+      return { turmaAvg, prevAvg };
+    };
+
+    const buildComparisonBadgesHtml = (d, noteVal) => {
+      const { turmaAvg, prevAvg } = getDiscBenchmarks(d);
+      const chips = [];
+      if (turmaAvg !== null) {
+        if (noteVal !== null && noteVal !== undefined) {
+          const delta = r2(noteVal - turmaAvg);
+          const sign = delta > 0 ? '+' : '';
+          const cls = delta > 0.05 ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : (delta < -0.05 ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : 'bg-slate-800 text-slate-300 border-slate-700');
+          chips.push(`<span class="px-2 py-0.5 rounded-md border ${cls}" title="Sua nota vs média atual da turma (${fmtNum(turmaAvg)})">vs Turma: ${sign}${fmtNum(delta)} (${fmtNum(turmaAvg)})</span>`);
+        } else {
+          chips.push(`<span class="px-2 py-0.5 rounded-md border bg-slate-800/70 text-slate-400 border-slate-700">Turma: ${fmtNum(turmaAvg)}</span>`);
+        }
+      }
+      if (prevAvg !== null) {
+        if (noteVal !== null && noteVal !== undefined) {
+          const deltaP = r2(noteVal - prevAvg);
+          const signP = deltaP > 0 ? '+' : '';
+          const clsP = deltaP > 0.05 ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25' : (deltaP < -0.05 ? 'bg-rose-500/10 text-rose-300 border-rose-500/25' : 'bg-slate-800 text-slate-300 border-slate-700');
+          chips.push(`<span class="px-2 py-0.5 rounded-md border ${clsP}" title="Sua nota vs média histórica de turmas anteriores (${fmtNum(prevAvg)})">vs Anteriores: ${sign}${fmtNum(deltaP)} (${fmtNum(prevAvg)})</span>`);
+        } else {
+          chips.push(`<span class="px-2 py-0.5 rounded-md border bg-slate-800/70 text-slate-400 border-slate-700">Anteriores: ${fmtNum(prevAvg)}</span>`);
+        }
+      }
+      return chips.join('');
+    };
+
     container.innerHTML = curDiscs.map(d => {
-      const rec = mpState.grades[d.codigo] || { ve_items: normalizeVeItems(null, d.ve), vc: d.vc ?? null, vf: d.vf ?? null };
+      const rec = mpState.grades[d.codigo] || { ve_items: normalizeVeItems(null, d.mve ?? d.ve), vc: d.vc ?? null, vf: d.vf ?? null };
       mpState.grades[d.codigo] = rec;
       const summary = computePersonalDisciplineSummary(d, rec);
       const codSafe = escapeHtml(d.codigo);
 
+      const isVeOfficial = (d.mve ?? d.ve) !== null && (d.mve ?? d.ve) !== undefined;
+      const isVcOfficial = d.vc !== null && d.vc !== undefined;
+      const isVfOfficial = d.vf !== null && d.vf !== undefined;
+
       const veRowsHtml = summary.veItems.map((it, idx) => `
-        <div class="flex items-center gap-1.5 bg-slate-950/80 border border-slate-800 rounded-xl px-2 py-1.5">
+        <div class="flex items-center gap-1.5 bg-slate-950/80 border ${isVeOfficial ? 'border-slate-800/60 opacity-85' : 'border-slate-800'} rounded-xl px-2 py-1.5">
           <span class="text-[10px] font-bold text-slate-400 shrink-0">VE${idx + 1}</span>
           <input type="number" min="0" max="10" step="0.1" data-mp-cod="${codSafe}" data-mp-ve-idx="${idx}" data-mp-field="nota"
             value="${it.nota !== null && it.nota !== undefined ? it.nota : ''}" placeholder="Nota"
-            class="mp-grade-inp w-14 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs font-mono-numbers text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500">
+            ${isVeOfficial ? 'disabled readonly title="Nota oficial já publicada pela plataforma"' : ''}
+            class="mp-grade-inp w-14 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs font-mono-numbers text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 ${isVeOfficial ? 'cursor-not-allowed text-slate-300' : ''}">
           <span class="text-[10px] text-slate-500">×</span>
           <input type="number" min="0.1" max="10" step="0.5" data-mp-cod="${codSafe}" data-mp-ve-idx="${idx}" data-mp-field="peso"
-            value="${it.peso ?? 1}" title="Peso da VE${idx + 1}"
-            class="mp-grade-inp w-12 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs font-mono-numbers text-cyan-300 focus:outline-none focus:ring-1 focus:ring-cyan-500">
-          ${summary.veItems.length > 2 ? `<button type="button" data-mp-rm-ve="${codSafe}" data-mp-ve-idx="${idx}" class="text-slate-500 hover:text-rose-400 text-xs font-bold px-1" title="Remover VE${idx + 1}">×</button>` : ''}
+            value="${it.peso ?? 1}" title="${isVeOfficial ? 'Nota oficial publicada' : `Peso da VE${idx + 1}`}"
+            ${isVeOfficial ? 'disabled readonly' : ''}
+            class="mp-grade-inp w-12 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs font-mono-numbers text-cyan-300 focus:outline-none focus:ring-1 focus:ring-cyan-500 ${isVeOfficial ? 'cursor-not-allowed opacity-75' : ''}">
+          ${!isVeOfficial && summary.veItems.length > 2 ? `<button type="button" data-mp-rm-ve="${codSafe}" data-mp-ve-idx="${idx}" class="text-slate-500 hover:text-rose-400 text-xs font-bold px-1" title="Remover VE${idx + 1}">×</button>` : ''}
         </div>
       `).join('');
 
@@ -8929,6 +8996,8 @@ document.addEventListener('DOMContentLoaded', () => {
             ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
             : 'bg-blue-500/15 text-blue-300 border-blue-500/30';
 
+      const compBadgesHtml = buildComparisonBadgesHtml(d, summary.parcialOrNf);
+
       return `
         <div class="p-4 rounded-xl bg-slate-900/65 border border-slate-800 space-y-3" data-mp-disc-card="${codSafe}">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -8943,12 +9012,16 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
           </div>
 
+          <div class="flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold font-mono-numbers" data-mp-comp="${codSafe}">
+            ${compBadgesHtml}
+          </div>
+
           <div class="flex flex-wrap items-center gap-2">
             ${veRowsHtml}
-            ${summary.veItems.length < 7 ? `
+            ${!isVeOfficial && summary.veItems.length < 7 ? `
               <button type="button" data-mp-add-ve="${codSafe}" class="px-2.5 py-1.5 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/30 text-blue-300 text-xs font-bold transition flex items-center gap-1" title="Adicionar mais uma nota de VE (máx. 7)">
                 <span>+ VE</span>
-              </button>` : '<span class="text-[10px] text-slate-500 font-semibold px-1">Máx. 7 VEs</span>'}
+              </button>` : (!isVeOfficial ? '<span class="text-[10px] text-slate-500 font-semibold px-1">Máx. 7 VEs</span>' : '<span class="text-[10px] text-emerald-400/80 font-semibold px-1">🔒 VE oficial</span>')}
           </div>
 
           <div class="flex flex-wrap items-center gap-3 pt-1 border-t border-slate-800/70 text-xs">
@@ -8956,16 +9029,20 @@ document.addEventListener('DOMContentLoaded', () => {
               <span>VC:</span>
               <input type="number" min="0" max="10" step="0.1" data-mp-cod="${codSafe}" data-mp-field="vc"
                 value="${summary.vc !== null ? summary.vc : ''}" placeholder="0.0"
-                class="mp-grade-inp w-16 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono-numbers text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500">
+                ${isVcOfficial ? 'disabled readonly title="VC oficial já publicada"' : ''}
+                class="mp-grade-inp w-16 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono-numbers text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 ${isVcOfficial ? 'cursor-not-allowed opacity-80' : ''}">
+              ${isVcOfficial ? '<span class="text-[10px] text-emerald-400/80" title="Nota oficial">🔒</span>' : ''}
             </label>
             ${!d.isPratica ? `
             <label class="inline-flex items-center gap-1.5 text-slate-300 font-semibold">
               <span>VF:</span>
               <input type="number" min="0" max="10" step="0.1" data-mp-cod="${codSafe}" data-mp-field="vf"
                 value="${summary.vf !== null ? summary.vf : ''}" placeholder="0.0"
-                class="mp-grade-inp w-16 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono-numbers text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500">
+                ${isVfOfficial ? 'disabled readonly title="VF oficial já publicada"' : ''}
+                class="mp-grade-inp w-16 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono-numbers text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500 ${isVfOfficial ? 'cursor-not-allowed opacity-80' : ''}">
+              ${isVfOfficial ? '<span class="text-[10px] text-emerald-400/80" title="Nota oficial">🔒</span>' : ''}
             </label>` : ''}
-            <span class="text-[10.5px] text-slate-500 ml-auto">Peso padrão = 1 (ex.: VE1 peso 1, VE2 peso 2)</span>
+            <span class="text-[10.5px] text-slate-500 ml-auto">Notas com 🔒 já vieram do sistema e não podem ser editadas</span>
           </div>
         </div>
       `;
@@ -9007,6 +9084,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const disc = curDiscs.find(x => x.codigo === cod);
         if (!rec || !disc) return;
 
+        if (field === 'vc' && disc.vc !== null && disc.vc !== undefined) return;
+        if (field === 'vf' && disc.vf !== null && disc.vf !== undefined) return;
+        if ((field === 'nota' || field === 'peso') && (disc.mve ?? disc.ve) !== null && (disc.mve ?? disc.ve) !== undefined) return;
+
         const raw = inp.value.trim();
         const val = raw === '' ? null : Number(raw);
         if (field === 'vc') {
@@ -9027,8 +9108,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const mveEl = container.querySelector(`[data-mp-mve="${CSS.escape(cod)}"]`);
         const parEl = container.querySelector(`[data-mp-parcial="${CSS.escape(cod)}"]`);
         const vfEl = container.querySelector(`[data-mp-vf-badge="${CSS.escape(cod)}"]`);
+        const compEl = container.querySelector(`[data-mp-comp="${CSS.escape(cod)}"]`);
         if (mveEl) mveEl.textContent = `MVE: ${summary.mve !== null ? fmtNum(summary.mve) : '-'}`;
         if (parEl) parEl.textContent = `Média: ${summary.parcialOrNf !== null ? fmtNum(summary.parcialOrNf) : '-'}`;
+        if (compEl) compEl.innerHTML = buildComparisonBadgesHtml(disc, summary.parcialOrNf);
         if (vfEl) {
           vfEl.textContent = summary.vfInfo?.status === 'aprovado'
             ? `Aprovado (${fmtNum(summary.parcialOrNf)})`
