@@ -1151,11 +1151,194 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
+  function convertEducaRawArrayToDataset(rawArr) {
+    const courseMap = {
+      COMP: 'Computação', FC: 'Fortificação e Construção', CARTO: 'Cartografia',
+      ELO: 'Eletrônica', QUI: 'Química', COM: 'Comunicações',
+      'MEC ARM': 'Mecânica de Armamento', 'MEC AUTO': 'Mecânica de Automóveis',
+      ELE: 'Elétrica', MAT: 'Materiais'
+    };
+    const toNum = (v) => {
+      if (v === null || v === undefined || v === '') return null;
+      const n = Number(String(v).trim().replace(',', '.'));
+      return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+    };
+
+    const relAnos = new Set();
+    const calYears = new Set();
+    rawArr.forEach(a => {
+      (a?.notas || []).forEach(n => {
+        const s = String(n?.semestre || '').trim();
+        if (/^[1-5]\.[12]$/.test(s)) relAnos.add(parseInt(s.split('.')[0], 10));
+        else if (/^20\d\d\.[12]$/.test(s)) calYears.add(parseInt(s.split('.')[0], 10));
+      });
+    });
+    const sortedCalYears = [...calYears].sort((a, b) => a - b);
+    const maxRelAno = relAnos.size ? Math.max(...relAnos) : 0;
+    const baseProfAno = maxRelAno >= 3 ? 3 : Math.max(3, maxRelAno + 1);
+    const calYearMap = {};
+    sortedCalYears.forEach((yr, idx) => { calYearMap[yr] = baseProfAno + idx; });
+
+    const normSem = (sRaw) => {
+      const s = String(sRaw || '').trim();
+      if (/^[1-5]\.[12]$/.test(s)) return s;
+      const m = s.match(/^(20\d\d)\.([12])$/);
+      if (m) {
+        const mappedAno = calYearMap[parseInt(m[1], 10)] || 3;
+        return `${mappedAno}.${m[2]}`;
+      }
+      return s || '1.1';
+    };
+
+    const allSems = new Set();
+    const allCursos = new Set();
+    const alunos = rawArr.map(a => {
+      const num = parseInt(a.numero, 10);
+      const rawCurso = String(a.curso || '').trim();
+      const baseCurso = rawCurso.replace(/_CG$/i, '').trim();
+      const curso = courseMap[baseCurso] || (baseCurso || 'Ciclo Básico');
+      const rawNotas = Array.isArray(a.notas) ? a.notas : [];
+      const milCount = rawNotas.filter(n => n?.militar || n?.idCurso === 138 || n?.idCurso === 139 || /militar|\btfm\b|treinamento\s+f[ií]sico/i.test(String(n?.disciplina || ''))).length;
+      const hasUpper = rawNotas.some(n => buildSemesterOrder(normSem(n?.semestre)) >= 3);
+      const vinculo = (/_CG/i.test(rawCurso) || milCount === 0)
+        ? 'CG'
+        : ((milCount <= 4 && hasUpper) ? 'Reserva' : 'Ativa');
+      allCursos.add(curso);
+
+      const discMap = new Map();
+      rawNotas.forEach(n => {
+        const discFull = String(n?.disciplina || '').trim();
+        if (!discFull) return;
+        const sem = normSem(n.semestre);
+        const ord = buildSemesterOrder(sem);
+        allSems.add(sem);
+
+        const codeMatch = discFull.match(/\(([A-Za-z0-9\-\s]+)\)$/);
+        const codigo = codeMatch ? codeMatch[1].trim() : discFull.slice(0, 12);
+        const nomeClean = discFull.replace(/\s*\([^)]+\)$/, '').trim();
+        const isMil = Boolean(n.militar || n.idCurso === 138 || n.idCurso === 139 || /militar|\btfm\b|treinamento\s+f[ií]sico/i.test(discFull));
+
+        const cols = Array.isArray(n.colunas) ? n.colunas : [];
+        const items = Array.isArray(n.notas) ? n.notas : [];
+        const vals = {};
+        cols.forEach((c, idx) => {
+          if (items[idx] && items[idx].valor !== undefined && items[idx].valor !== null && items[idx].valor !== '') {
+            vals[c] = items[idx].valor;
+          }
+        });
+
+        const extractSubAvg = (colName) => {
+          const idx = cols.indexOf(colName);
+          const item = idx >= 0 ? items[idx] : null;
+          let v = toNum(vals[colName]);
+          if (v === null && item && Array.isArray(item.avaliacoesParciais) && item.avaliacoesParciais.length) {
+            const calc = item.avaliacoesParciais.find(p => p?.calculada && toNum(p.valorAvaliacao) !== null);
+            if (calc) v = toNum(calc.valorAvaliacao);
+            else {
+              const ps = item.avaliacoesParciais.map(p => toNum(p?.valorAvaliacao)).filter(x => x !== null);
+              if (ps.length) v = Math.round((ps.reduce((s, x) => s + x, 0) / ps.length) * 100) / 100;
+            }
+          }
+          return v;
+        };
+
+        let ve = extractSubAvg('VE');
+        const mve = extractSubAvg('MVE');
+        const isPratica = Boolean(mve !== null || cols.includes('MVE'));
+        if (ve === null && mve !== null) ve = mve;
+        const vc = toNum(vals.VC);
+        const vf = toNum(vals.VF);
+        let med = toNum(vals.MED);
+        const erp = toNum(vals.ERP);
+        const ero = toNum(vals.ERO);
+        const nf = toNum(n.nf ?? vals.NF);
+        if (med === null && ve !== null && vc !== null && vf !== null) {
+          med = Math.round(((ve + vc + 2 * vf) / 4) * 100) / 100;
+        }
+
+        const isNfOnly = (nf !== null && ve === null && vc === null && vf === null && mve === null);
+        let notaEfetiva = null;
+        let isParcial = true;
+        let situacao = 'Em Andamento (Parcial)';
+        if (isPratica) {
+          notaEfetiva = mve ?? ve ?? nf;
+          isParcial = (notaEfetiva === null);
+          situacao = notaEfetiva === null ? 'Em Andamento (Parcial)' : (notaEfetiva >= 5.0 ? 'Aprovado' : 'Reprovado');
+        } else if (vf !== null || isNfOnly) {
+          notaEfetiva = nf ?? med;
+          isParcial = (notaEfetiva === null);
+          if (notaEfetiva !== null) {
+            situacao = (isNfOnly ? notaEfetiva >= 5.0 : (notaEfetiva >= 5.0 && vf >= 4.0)) ? 'Aprovado' : 'Reprovado';
+          }
+        } else {
+          const pVals = [mve ?? ve, vc].filter(v => v !== null);
+          notaEfetiva = pVals.length ? Math.round((pVals.reduce((s, x) => s + x, 0) / pVals.length) * 100) / 100 : null;
+        }
+
+        const ciclo = isMil ? 'Militar' : (ord <= 4 ? 'Básico' : 'Profissional');
+        const entry = {
+          semestre: sem,
+          semestreOrdem: ord,
+          disciplina: discFull,
+          nome: nomeClean,
+          codigo,
+          grupoEquivalente: nomeClean,
+          tipo: ciclo,
+          ciclo,
+          militar: isMil,
+          ve, vc, vf, med, erp, ero, nf,
+          notaEfetiva,
+          isParcial,
+          isPratica,
+          mve,
+          _manualNf: isNfOnly,
+          situacao
+        };
+        discMap.set(`${sem}||${codigo}`, entry);
+      });
+
+      return {
+        numero: num,
+        nome: String(a.nome || `Aluno #${num}`).trim(),
+        curso,
+        cg: vinculo === 'CG',
+        reserva: vinculo === 'Reserva',
+        vinculo,
+        mediaGraduacao: 0,
+        mediaGeral: 0,
+        mediaMilitar: 0,
+        media32: null,
+        disciplinas: [...discMap.values()],
+        evolucao: []
+      };
+    }).filter(a => Number.isFinite(a.numero));
+
+    const sortedSems = [...allSems].sort((a, b) => buildSemesterOrder(a) - buildSemesterOrder(b));
+    return {
+      metadata: {
+        turma: 'Importação Educa',
+        semestreAtual: sortedSems[sortedSems.length - 1] || '1.1',
+        semestres: sortedSems,
+        cursos: [...allCursos].sort()
+      },
+      alunos,
+      disciplinas: [],
+      _fromEducaRaw: true
+    };
+  }
+
   function parseLocalDatasetText(text) {
+    const trimmed = String(text || '').trim();
+    if (trimmed.startsWith('[')) {
+      const parsedArr = JSON.parse(trimmed);
+      if (Array.isArray(parsedArr) && parsedArr.length > 0 && parsedArr[0] && ('notas' in parsedArr[0] || 'numero' in parsedArr[0])) {
+        return convertEducaRawArrayToDataset(parsedArr);
+      }
+    }
     const start = text.indexOf('{');
     const end = text.lastIndexOf('}');
     if (start === -1 || end === -1 || end <= start) {
-      throw new Error('Formato não reconhecido. Use data.js ou data.json válido.');
+      throw new Error('Formato não reconhecido. Use data.js, data.json ou notas.json do Educa.');
     }
     const parsed = JSON.parse(text.slice(start, end + 1));
     if (!parsed || !Array.isArray(parsed.alunos)) {
@@ -7124,10 +7307,13 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    const manualNf = d._manualNf ? numOrNull(d.nf) : null;
+    const rawNf = numOrNull(d.nf);
+    const isNfOnlyDisc = (rawNf !== null && ve === null && vc === null && vf === null && mve === null);
+    const manualNf = (d._manualNf || isNfOnlyDisc) ? rawNf : null;
     if (manualNf !== null) {
       d.nf = manualNf;
       d.notaEfetiva = manualNf;
+      d._manualNf = true;
       d.isParcial = false;
       d.situacao = manualNf >= 5.0 ? 'Aprovado' : 'Reprovado';
       return;
@@ -8673,6 +8859,9 @@ document.addEventListener('DOMContentLoaded', () => {
               target.disciplinas[idx] = merged;
             } else {
               const created = structuredClone(sd);
+              if (numOrNull(created.nf) !== null && numOrNull(created.vf) === null && !created.isPratica) {
+                created._manualNf = true;
+              }
               recomputeDisciplineEntry(created);
               target.disciplinas.push(created);
             }
@@ -8902,10 +9091,18 @@ document.addEventListener('DOMContentLoaded', () => {
     let eroMin = null;
     let inExam = false;
 
+    const isTfmOrNfOnly = (
+      (d.militar && /treinamento\s+f[ií]sico|\btfm\b/i.test(d.nome || d.disciplina || ''))
+      || (mve === null && vc === null && vf === null && d.nf !== null && d.nf !== undefined)
+    );
+
     if (d.isPratica) {
       parcialOrNf = mve ?? (d.nf !== null && d.nf !== undefined ? Number(d.nf) : null);
       if (parcialOrNf !== null) parcialOrNf = r2(parcialOrNf);
       status = parcialOrNf === null ? 'pratica' : (parcialOrNf >= 5.0 ? 'aprovado' : 'reprovado');
+    } else if (isTfmOrNfOnly) {
+      parcialOrNf = (d.nf !== null && d.nf !== undefined) ? r2(Number(d.nf)) : null;
+      status = parcialOrNf === null ? 'tfm_pendente' : (parcialOrNf >= 5.0 ? 'aprovado' : 'reprovado');
     } else if (vf !== null && mve !== null && vc !== null) {
       const med = r2((mve + vc + 2 * vf) / 4);
       if (med >= 5.0 && vf >= 4.0) {
@@ -9401,6 +9598,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (st === 'pratica') {
         return { text: 'Disciplina Prática (s/ VF)', cls: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' };
       }
+      if (st === 'tfm_pendente') {
+        return { text: 'TFM / Nota Única (Aguardando NF)', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' };
+      }
       if (summary.vfInfo?.vfMin !== null && summary.vfInfo?.vfMin !== undefined) {
         const min = summary.vfInfo.vfMin;
         const cls = min > 6 ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : (min > 5 ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-blue-500/15 text-blue-300 border-blue-500/30');
@@ -9439,6 +9639,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const vfBadge = formatMpVfBadge(summary);
       const compBadgesHtml = buildComparisonBadgesHtml(d, summary.parcialOrNf);
+
+      const isTfmCard = Boolean(
+        (d.militar && /treinamento\s+f[ií]sico|\btfm\b/i.test(d.nome || d.disciplina || ''))
+        || ((d.mve ?? d.ve) === null && d.vc === null && d.vf === null && d.nf !== null && d.nf !== undefined)
+      );
+
+      if (isTfmCard) {
+        return `
+          <div class="p-4 rounded-xl bg-slate-900/65 border border-slate-800 space-y-2.5" data-mp-disc-card="${codSafe}">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs sm:text-sm font-bold text-slate-100 truncate">${escapeHtml(d.disciplina)}</div>
+                <div class="text-[10.5px] text-slate-400 font-mono-numbers">${codSafe}${d.militar ? ' · <span class="text-emerald-400 font-bold">Militar (Nota Única / TAF)</span>' : ' · Nota Única'}</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                <span class="px-2 py-0.5 rounded-lg bg-slate-800 text-white font-mono-numbers" data-mp-parcial="${codSafe}">NF: ${summary.parcialOrNf !== null ? fmtNum(summary.parcialOrNf) : '-'}</span>
+                <span class="px-2 py-0.5 rounded-lg border ${vfBadge.cls}" data-mp-vf-badge="${codSafe}">${escapeHtml(vfBadge.text)}</span>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold font-mono-numbers" data-mp-comp="${codSafe}">
+              ${compBadgesHtml}
+            </div>
+          </div>
+        `;
+      }
 
       return `
         <div class="p-4 rounded-xl bg-slate-900/65 border border-slate-800 space-y-3" data-mp-disc-card="${codSafe}">
