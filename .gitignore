@@ -1,7 +1,12 @@
-# Dependencies / OS files
+# Dependencies / OS / Python cache / Env files
 .DS_Store
 Thumbs.db
 *.log
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.bak
 
 # Private student data (never commit to public GitHub)
 data.js
@@ -11,5 +16,4 @@ data.enc.js
 *.private.json
 *.json.gz
 starter_turmas/
-
 avatars_turma_*/
