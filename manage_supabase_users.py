@@ -343,16 +343,22 @@ def upload_turma_dataset_to_storage(base_url: str, service_key: str, turma_id: s
                     "updated_at": now_iso,
                 })
             if stat_rows:
-                try:
-                    sb_request(base_url, service_key, "POST", "/rest/v1/turma_disciplina_stats?on_conflict=turma_id,semestre,codigo", stat_rows)
-                except Exception as exc_col:
-                    err_s = str(exc_col)
-                    missing = [col for col in ("taxa_aprovacao_direta", "correlacoes", "curso_label") if col in err_s]
-                    if missing:
-                        fallback_rows = [{k: v for k, v in r.items() if k not in missing} for r in stat_rows]
-                        sb_request(base_url, service_key, "POST", "/rest/v1/turma_disciplina_stats?on_conflict=turma_id,semestre,codigo", fallback_rows)
-                    else:
-                        raise
+                drop_cols: set[str] = set()
+                for _attempt in range(4):
+                    try:
+                        payload_rows = (
+                            [{k: v for k, v in r.items() if k not in drop_cols} for r in stat_rows]
+                            if drop_cols else stat_rows
+                        )
+                        sb_request(base_url, service_key, "POST", "/rest/v1/turma_disciplina_stats?on_conflict=turma_id,semestre,codigo", payload_rows)
+                        break
+                    except Exception as exc_col:
+                        err_s = str(exc_col)
+                        newly_missing = [col for col in ("taxa_aprovacao_direta", "correlacoes", "curso_label") if col in err_s and col not in drop_cols]
+                        if newly_missing:
+                            drop_cols.update(newly_missing)
+                        else:
+                            raise
                 print(f"[STATS OK] {len(stat_rows)} matérias publicadas em turma_disciplina_stats ({tname})")
     except Exception as exc:
         print(f"[AVISO] Estatísticas cross-turma não enviadas (rode o SQL atualizado se ainda não criou turma_disciplina_stats): {exc}", file=sys.stderr)
