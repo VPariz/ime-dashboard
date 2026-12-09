@@ -469,6 +469,15 @@ body[data-theme="midnight"] [class*="border-slate-700"] {
   border-color: rgba(168, 85, 247, 0.2) !important;
 }
 
+/* Hide scrollbars cleanly where horizontal scrolling is used */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Print Styles */
 @media print {
   body {

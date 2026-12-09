@@ -189,7 +189,9 @@ def upload_turma_dataset_to_storage(base_url: str, service_key: str, turma_id: s
     raw_text = file_path.read_text(encoding="utf-8")
     start = raw_text.find("{")
     end = raw_text.rfind("}")
+    now_iso = datetime.now(timezone.utc).isoformat()
     parsed_for_storage = anonymize_dataset_dict(json.loads(raw_text[start : end + 1]))
+    parsed_for_storage.setdefault("metadata", {})["updatedAt"] = now_iso
     raw_bytes = json.dumps(parsed_for_storage, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     gz_bytes = gzip.compress(raw_bytes, compresslevel=9)
 
@@ -213,7 +215,6 @@ def upload_turma_dataset_to_storage(base_url: str, service_key: str, turma_id: s
             err_text = e.read().decode("utf-8", errors="replace")
             print(f"[STORAGE ERRO] {bucket}/{obj_path}: HTTP {e.code} {err_text}", file=sys.stderr)
 
-    now_iso = datetime.now(timezone.utc).isoformat()
     try:
         sb_request(base_url, service_key, "PATCH", f"/rest/v1/turmas?id=eq.{urllib.parse.quote(turma_id)}", {"updated_at": now_iso})
         print(f"[CACHE BUMP OK] turmas.updated_at atualizado para {turma_id} ({now_iso})")
@@ -459,6 +460,27 @@ def cmd_publish(args: argparse.Namespace) -> None:
     upload_turma_dataset_to_storage(url, key, args.turma, Path(args.file))
 
 
+def cmd_set_visibility(args: argparse.Namespace) -> None:
+    url, key = require_env()
+    is_public = bool(args.public)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    body = {
+        "perfil_publico": is_public,
+        "consentimento_em": now_iso if is_public else None,
+        "updated_at": now_iso,
+    }
+    res = sb_request(
+        url,
+        key,
+        "PATCH",
+        f"/rest/v1/student_profiles?turma_id=eq.{urllib.parse.quote(args.turma)}",
+        body,
+    )
+    cnt = len(res) if isinstance(res, list) else 0
+    mode_lbl = "PÚBLICOS (visíveis)" if is_public else "ANÔNIMOS (ocultos)"
+    print(f"[VISIBILIDADE OK] {cnt} perfis de {args.turma} marcados como {mode_lbl}.")
+
+
 def cmd_publish_avatars(args: argparse.Namespace) -> None:
     url, key = require_env()
     folder = Path(args.folder)
@@ -541,6 +563,13 @@ def main() -> None:
     p_pub.add_argument("--turma", required=True, help="Ex: turma_29")
     p_pub.add_argument("--file", required=True, help="Caminho para data.json")
     p_pub.set_defaults(func=cmd_publish)
+
+    p_vis = sub.add_parser("set-visibility", help="Marcar todos os perfis de uma turma como públicos ou anônimos em student_profiles")
+    p_vis.add_argument("--turma", required=True, help="Ex: turma_28")
+    vis_grp = p_vis.add_mutually_exclusive_group(required=True)
+    vis_grp.add_argument("--public", action="store_true", help="Liberar visibilidade (perfil_publico = true) para todos na turma")
+    vis_grp.add_argument("--private", action="store_true", help="Restringir visibilidade (perfil_publico = false) para todos na turma")
+    p_vis.set_defaults(func=cmd_set_visibility)
 
     p_av = sub.add_parser("publish-avatars", help="Enviar fotos .webp (<numero>.webp) de uma pasta para o Storage")
     p_av.add_argument("--turma", required=True, help="Ex: turma_28")

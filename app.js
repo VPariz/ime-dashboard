@@ -2341,13 +2341,33 @@ document.addEventListener('DOMContentLoaded', () => {
       state.disciplinasSemestre = nextVal;
     }
 
+    function formatUpdatedAtLabel(isoStr) {
+      if (!isoStr) return 'Última atualização: —';
+      const dt = new Date(isoStr);
+      if (isNaN(dt.getTime())) return 'Última atualização: —';
+      const dStr = dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      const tStr = dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      return `Atualizado em ${dStr} às ${tStr}`;
+    }
+
+    function syncUpdatedAtBadge() {
+      const el = document.getElementById('headerUpdatedAtText');
+      if (!el) return;
+      const ts = ACTIVE_TURMA?.updated_at || DATA?.metadata?.updatedAt || null;
+      el.textContent = formatUpdatedAtLabel(ts);
+    }
+
     function syncDynamicDataLabels() {
       const tabRankingsLabel = document.getElementById('tabRankingsLabel');
-      if (tabRankingsLabel) tabRankingsLabel.textContent = `Fichas dos Alunos (${DATA.alunos.length})`;
+      if (tabRankingsLabel) tabRankingsLabel.textContent = 'Alunos';
+      const tabRankingsCount = document.getElementById('tabRankingsCount');
+      if (tabRankingsCount) tabRankingsCount.textContent = String(DATA.alunos.length);
       const tabDisciplinasLabel = document.getElementById('tabDisciplinasLabel');
-      if (tabDisciplinasLabel) tabDisciplinasLabel.textContent = `Raio-X de Disciplinas (${DATA.disciplinas.length})`;
+      if (tabDisciplinasLabel) tabDisciplinasLabel.textContent = 'Disciplinas';
+      const tabDisciplinasCount = document.getElementById('tabDisciplinasCount');
+      if (tabDisciplinasCount) tabDisciplinasCount.textContent = String(DATA.disciplinas.length);
       const tabVfLabel = document.getElementById('tabVfLabel');
-      if (tabVfLabel) tabVfLabel.textContent = `VF ${CURRENT_SEM} (Risco & Metas)`;
+      if (tabVfLabel) tabVfLabel.textContent = 'VFs';
       const lblAtiva = document.getElementById('lblVinculoAtiva');
       if (lblAtiva) lblAtiva.textContent = `Ativa (${DATA.alunos.filter(a => a.vinculo === 'Ativa').length})`;
       const lblReserva = document.getElementById('lblVinculoReserva');
@@ -2355,6 +2375,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const lblCg = document.getElementById('lblVinculoCg');
       if (lblCg) lblCg.textContent = `CG (${DATA.alunos.filter(a => a.vinculo === 'CG').length})`;
       if (headerSemestreBadge) headerSemestreBadge.textContent = `Sem. ${CURRENT_SEM}`;
+      syncUpdatedAtBadge();
 
       const overviewSub = document.getElementById('overviewEvolucaoSubtitle');
       if (overviewSub) {
@@ -2375,9 +2396,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const thMaxVfLbl = document.getElementById('thRankMaxVfLabel');
       if (thMaxVfLbl) thMaxVfLbl.textContent = `Máx. VF ${CURRENT_SEM}`;
       const vfRadarTitle = document.getElementById('vfRadarTitle');
-      if (vfRadarTitle) vfRadarTitle.textContent = `Radar de VF Necessária — Semestre ${CURRENT_SEM}`;
+      if (vfRadarTitle) vfRadarTitle.textContent = `Nota Necessária na VF — Semestre ${CURRENT_SEM}`;
       const vfDiscTitle = document.getElementById('vfDisciplinesTitle');
-      if (vfDiscTitle) vfDiscTitle.textContent = `Disciplinas do ${CURRENT_SEM} por Pressão na VF`;
+      if (vfDiscTitle) vfDiscTitle.textContent = `Disciplinas do ${CURRENT_SEM} por Nota Necessária na VF`;
       const compSub = document.getElementById('comparatorSubtitle');
       if (compSub && !state.comparatorInitialized) {
         compSub.textContent = `Aluno 1 vs Aluno 2 vs Média da Turma (${formatSemesterRangeLabel()})`;
@@ -7289,11 +7310,23 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (vf !== null) {
+      const erp = numOrNull(d.erp);
+      const ero = numOrNull(d.ero);
+      d.erp = erp;
+      d.ero = ero;
       if (ve !== null && vc !== null) {
         d.med = r2((ve + vc + 2 * vf) / 4);
       }
       if (!d._manualNf) {
-        d.nf = d.med ?? numOrNull(d.nf);
+        let computedNf = d.med ?? numOrNull(d.nf);
+        if (computedNf !== null && (computedNf < 5.0 || vf < 4.0) && erp !== null) {
+          if (erp >= 7.0) {
+            computedNf = r2(erp / 2);
+          } else if (ero !== null) {
+            computedNf = r2((erp + ero) / 4);
+          }
+        }
+        d.nf = computedNf;
       } else {
         d.nf = numOrNull(d.nf);
       }
@@ -7301,6 +7334,10 @@ document.addEventListener('DOMContentLoaded', () => {
       d.isParcial = (d.nf === null);
       if (d.nf === null) {
         d.situacao = 'Em Andamento (Parcial)';
+      } else if (d.med !== null && (d.med < 5.0 || vf < 4.0)) {
+        if (erp !== null && erp >= 7.0) d.situacao = 'Aprovado';
+        else if (erp !== null && ero !== null) d.situacao = ((erp + ero) / 2 >= 5.0) ? 'Aprovado' : 'Reprovado';
+        else d.situacao = 'Exame';
       } else {
         d.situacao = (d.nf >= 5.0 && vf >= 4.0) ? 'Aprovado' : 'Reprovado';
       }
@@ -7653,6 +7690,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const clone = structuredClone(DATA);
     clone.metadata.semestreAtual = CURRENT_SEM;
     clone.metadata.turma = ACTIVE_TURMA.nome || clone.metadata.turma;
+    clone.metadata.updatedAt = new Date().toISOString();
     const nameToAnon = new Map();
     (clone.alunos || []).forEach(a => {
       const anon = `Aluno #${a.numero}`;
@@ -7670,7 +7708,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const cleanAluno = {
         ...a,
         nome: anon,
-        disciplinas: (a.disciplinas || []).map(({ _manualNf, ...d }) => d)
+        disciplinas: (a.disciplinas || []).map(({ _manualNf, _official, _hasPersonalDraft, ...d }) => {
+          if (_hasPersonalDraft && _official) {
+            return { ...d, ..._official };
+          }
+          return d;
+        })
       };
       if ('nomeGuerra' in cleanAluno) cleanAluno.nomeGuerra = anon;
       return cleanAluno;
@@ -8225,6 +8268,49 @@ document.addEventListener('DOMContentLoaded', () => {
       setGestaoStatus(`CSV gerado com ${DATA.alunos.length} logins padrão (${ACTIVE_TURMA.nome}). Guarde em local seguro!`, 'ok');
     });
 
+    // Liberar visibilidade (perfil_publico = true) para todos os perfis da turma atual (Somente Super Admin)
+    document.getElementById('btnSaUnlockTurmaProfiles')?.addEventListener('click', async () => {
+      if (!IS_SUPER_ADMIN) return;
+      if (!confirm(`Liberar a visibilidade (nomes, fichas e fotos) de TODOS os alunos de ${ACTIVE_TURMA.nome}?\n\nCada aluno ainda poderá desativar a exibição individualmente no Meu Painel caso deseje.`)) {
+        return;
+      }
+      if (sessionMeta.mode !== 'supabase' || !sessionMeta.sb) {
+        DATA.alunos.forEach(a => { a._perfilPublico = true; });
+        applyFilters();
+        setGestaoStatus(`Modo Demo: todos os perfis de ${ACTIVE_TURMA.nome} marcados como visíveis.`, 'ok');
+        return;
+      }
+      const btn = document.getElementById('btnSaUnlockTurmaProfiles');
+      if (btn) btn.disabled = true;
+      setGestaoStatus(`Liberando perfis públicos de ${ACTIVE_TURMA.nome}...`, 'info');
+      try {
+        const nowIso = new Date().toISOString();
+        const { error } = await sessionMeta.sb
+          .from('student_profiles')
+          .update({ perfil_publico: true, consentimento_em: nowIso, updated_at: nowIso })
+          .eq('turma_id', ACTIVE_TURMA.id);
+        if (error) throw new Error(error.message);
+
+        const { data: profRows } = await sessionMeta.sb
+          .from('student_profiles')
+          .select('aluno_numero, nome_exibicao, perfil_publico')
+          .eq('turma_id', ACTIVE_TURMA.id);
+        const profMap = new Map((profRows || []).map(r => [Number(r.aluno_numero), r]));
+        DATA.alunos.forEach(a => {
+          const p = profMap.get(Number(a.numero));
+          a._perfilPublico = p ? Boolean(p.perfil_publico) : true;
+          if (p?.nome_exibicao) a.nome = p.nome_exibicao;
+        });
+        await loadTurmaAvatarsFromSupabase();
+        applyFilters();
+        setGestaoStatus(`Todos os perfis de ${ACTIVE_TURMA.nome} foram liberados com sucesso!`, 'ok');
+      } catch (err) {
+        setGestaoStatus(`Erro ao liberar perfis: ${err.message}`, 'err');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
     // Gerar contas dos alunos da turma atual via Edge Function admin-users
     document.getElementById('btnSaProvisionTurma')?.addEventListener('click', async () => {
       if (!DATA.alunos.length) {
@@ -8649,7 +8735,9 @@ document.addEventListener('DOMContentLoaded', () => {
           const { data: newTs } = await sessionMeta.sb.rpc('bump_my_turma_version', { p_turma_id: ACTIVE_TURMA.id });
           if (newTs) {
             ACTIVE_TURMA.updated_at = newTs;
+            DATA.metadata.updatedAt = newTs;
             setCachedTurmaDataset(ACTIVE_TURMA.id, newTs, payload);
+            syncUpdatedAtBadge();
           }
         } catch {}
         try {
@@ -9170,8 +9258,30 @@ document.addEventListener('DOMContentLoaded', () => {
     const myGradPrevia = allGradVals.length
       ? r2(allGradVals.reduce((s, v) => s + v, 0) / allGradVals.length)
       : (aluno.mediaGradPrevia ?? aluno.mediaGraduacao ?? 0);
-    const myMilPrevia = aluno.mediaMilPrevia ?? aluno.mediaMilitar ?? myGradPrevia;
+
+    const closedMilVals = (aluno.disciplinas || [])
+      .filter(d => d.semestre !== CURRENT_SEM && d.militar && d.notaEfetiva !== null && d.notaEfetiva !== undefined)
+      .map(d => Number(d.notaEfetiva));
+    const curMilDiscs = (aluno.disciplinas || []).filter(d => d.semestre === CURRENT_SEM && d.militar);
+    const curMilVals = [];
+    curMilDiscs.forEach(d => {
+      const rec = mpState.grades[d.codigo];
+      const summary = computePersonalDisciplineSummary(d, rec);
+      if (summary.parcialOrNf !== null) curMilVals.push(summary.parcialOrNf);
+      else if (d.notaEfetiva !== null && d.notaEfetiva !== undefined) curMilVals.push(Number(d.notaEfetiva));
+    });
+    const allMilVals = [...closedMilVals, ...curMilVals];
+    const myMilPrevia = allMilVals.length
+      ? r2(allMilVals.reduce((s, v) => s + v, 0) / allMilVals.length)
+      : (aluno.mediaMilPrevia ?? aluno.mediaMilitar ?? myGradPrevia);
     const myGeralPrevia = aluno.cg ? myGradPrevia : r2(0.8 * myGradPrevia + 0.2 * myMilPrevia);
+
+    const kGrad = document.getElementById('mpKpiGrad');
+    const kGeral = document.getElementById('mpKpiGeral');
+    const kRank = document.getElementById('mpKpiRank');
+    if (kGrad) kGrad.textContent = fmtNum(aluno.mediaGraduacao);
+    if (kGeral) kGeral.textContent = fmtNum(aluno.mediaGeral);
+    if (kRank) kRank.textContent = `#${aluno.rankGraduacao}º Grad · #${aluno.rankCurso}º Curso`;
 
     // Simular posição na turma e no curso com a prévia pessoal ao vivo
     const rankGradPrev = 1 + (DATA.alunos || []).filter(a => {
@@ -9206,6 +9316,98 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  let mpOverlaySyncTimer = null;
+
+  function applyPersonalGradesOverlay(aluno, gradesMap, opts = {}) {
+    if (!aluno || !gradesMap) return false;
+    const curDiscs = (aluno.disciplinas || []).filter(d => d.semestre === CURRENT_SEM);
+    let anyApplied = false;
+
+    curDiscs.forEach(d => {
+      if (!d._official) {
+        d._official = {
+          ve: d.ve, vc: d.vc, vf: d.vf, mve: d.mve, med: d.med,
+          erp: d.erp, ero: d.ero, nf: d.nf, notaEfetiva: d.notaEfetiva,
+          isParcial: d.isParcial, situacao: d.situacao, _manualNf: d._manualNf
+        };
+      }
+      const off = d._official;
+      const rec = gradesMap[d.codigo];
+
+      // Restaura base oficial antes de mesclar rascunhos pessoais nos campos ainda não publicados
+      d.ve = off.ve;
+      d.vc = off.vc;
+      d.vf = off.vf;
+      d.mve = off.mve;
+      d.med = off.med;
+      d.erp = off.erp;
+      d.ero = off.ero;
+      d.nf = off.nf;
+      d.notaEfetiva = off.notaEfetiva;
+      d.isParcial = off.isParcial;
+      d.situacao = off.situacao;
+      d._manualNf = off._manualNf;
+      d._hasPersonalDraft = false;
+
+      if (!rec) return;
+
+      const hasOffVe = (off.mve ?? off.ve) !== null && (off.mve ?? off.ve) !== undefined;
+      const hasOffVc = off.vc !== null && off.vc !== undefined;
+      const hasOffVf = off.vf !== null && off.vf !== undefined;
+      const hasOffErp = off.erp !== null && off.erp !== undefined;
+      const hasOffEro = off.ero !== null && off.ero !== undefined;
+
+      const personalMve = calcWeightedMve(normalizeVeItems(rec.ve_items, null));
+      const personalVc = (rec.vc !== null && rec.vc !== undefined && rec.vc !== '') ? Number(rec.vc) : null;
+      const personalVf = (rec.vf !== null && rec.vf !== undefined && rec.vf !== '') ? Number(rec.vf) : null;
+      const personalErp = (rec.erp !== null && rec.erp !== undefined && rec.erp !== '') ? Number(rec.erp) : null;
+      const personalEro = (rec.ero !== null && rec.ero !== undefined && rec.ero !== '') ? Number(rec.ero) : null;
+
+      let changed = false;
+      if (!hasOffVe && personalMve !== null) {
+        d.ve = personalMve;
+        if (d.isPratica) d.mve = personalMve;
+        changed = true;
+      }
+      if (!hasOffVc && personalVc !== null && !isNaN(personalVc)) {
+        d.vc = r2(personalVc);
+        changed = true;
+      }
+      if (!hasOffVf && personalVf !== null && !isNaN(personalVf)) {
+        d.vf = r2(personalVf);
+        changed = true;
+      }
+      if (!hasOffErp && personalErp !== null && !isNaN(personalErp)) {
+        d.erp = r2(personalErp);
+        changed = true;
+      }
+      if (!hasOffEro && personalEro !== null && !isNaN(personalEro)) {
+        d.ero = r2(personalEro);
+        changed = true;
+      }
+
+      if (changed) {
+        d._hasPersonalDraft = true;
+        recomputeDisciplineEntry(d);
+        anyApplied = true;
+      }
+    });
+
+    if (anyApplied || opts.forceRecalc) {
+      recalculateFullDataset({ skipGestaoRender: true });
+      if (state.currentTab === 'estagio' && state.estagioInitialized) {
+        renderEstagioTab();
+      }
+      if (state.currentTab === 'comparator' && state.comparatorInitialized) {
+        renderComparator();
+      }
+      if (state.currentTab === 'proximos') {
+        renderProximosSemestresTab();
+      }
+    }
+    return anyApplied;
+  }
+
   async function loadMeuPainelData(aluno) {
     if (!aluno) return;
     const curDiscs = (aluno.disciplinas || []).filter(d => d.semestre === CURRENT_SEM);
@@ -9236,16 +9438,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 2. Notas pessoais do semestre atual (notas oficiais do JSON têm prioridade absoluta e ficam travadas)
-    const officialByCod = new Map(curDiscs.map(d => [d.codigo, d]));
+    const officialByCod = new Map(curDiscs.map(d => [d.codigo, d._official || d]));
     const nextGrades = {};
     curDiscs.forEach(d => {
-      const offVe = d.mve ?? d.ve;
+      const off = d._official || d;
+      const offVe = off.mve ?? off.ve;
       nextGrades[d.codigo] = {
         ve_items: normalizeVeItems(null, offVe),
-        vc: d.vc !== null && d.vc !== undefined ? Number(d.vc) : null,
-        vf: d.vf !== null && d.vf !== undefined ? Number(d.vf) : null,
-        erp: d.erp !== null && d.erp !== undefined ? Number(d.erp) : null,
-        ero: d.ero !== null && d.ero !== undefined ? Number(d.ero) : null
+        vc: off.vc !== null && off.vc !== undefined ? Number(off.vc) : null,
+        vf: off.vf !== null && off.vf !== undefined ? Number(off.vf) : null,
+        erp: off.erp !== null && off.erp !== undefined ? Number(off.erp) : null,
+        ero: off.ero !== null && off.ero !== undefined ? Number(off.ero) : null
       };
     });
 
@@ -9285,6 +9488,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     mpState.grades = nextGrades;
     mpState.dirtyGrades = false;
+    applyPersonalGradesOverlay(aluno, mpState.grades);
 
     if (!crossTurmaStatsState.loaded && !crossTurmaStatsState.loading) {
       loadCrossTurmaDisciplinaStats().then(() => {
@@ -9502,8 +9706,10 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.setItem(getMpGradesStorageKey(aluno.numero), JSON.stringify(mpState.grades));
       }
       mpState.dirtyGrades = false;
+      applyPersonalGradesOverlay(aluno, mpState.grades, { forceRecalc: true });
+      updateMpPersonalCurSemKpi(aluno);
       const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      setMpGradesStatus(`Salvo às ${now}`, 'ok');
+      setMpGradesStatus(`Salvo às ${now} (médias e classificação atualizadas)`, 'ok');
     } catch (err) {
       setMpGradesStatus(`Erro ao salvar: ${err.message}`, 'err');
     } finally {
@@ -9615,11 +9821,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const summary = computePersonalDisciplineSummary(d, rec);
       const codSafe = escapeHtml(d.codigo);
 
-      const isVeOfficial = (d.mve ?? d.ve) !== null && (d.mve ?? d.ve) !== undefined;
-      const isVcOfficial = d.vc !== null && d.vc !== undefined;
-      const isVfOfficial = d.vf !== null && d.vf !== undefined;
-      const isErpOfficial = d.erp !== null && d.erp !== undefined;
-      const isEroOfficial = d.ero !== null && d.ero !== undefined;
+      const off = d._official || d;
+      const isVeOfficial = (off.mve ?? off.ve) !== null && (off.mve ?? off.ve) !== undefined;
+      const isVcOfficial = off.vc !== null && off.vc !== undefined;
+      const isVfOfficial = off.vf !== null && off.vf !== undefined;
+      const isErpOfficial = off.erp !== null && off.erp !== undefined;
+      const isEroOfficial = off.ero !== null && off.ero !== undefined;
 
       const veRowsHtml = summary.veItems.map((it, idx) => `
         <div class="flex items-center gap-1.5 bg-slate-950/80 border ${isVeOfficial ? 'border-slate-800/60 opacity-85' : 'border-slate-800'} rounded-xl px-2 py-1.5">
@@ -9772,11 +9979,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const disc = curDiscs.find(x => x.codigo === cod);
         if (!rec || !disc) return;
 
-        if (field === 'vc' && disc.vc !== null && disc.vc !== undefined) return;
-        if (field === 'vf' && disc.vf !== null && disc.vf !== undefined) return;
-        if (field === 'erp' && disc.erp !== null && disc.erp !== undefined) return;
-        if (field === 'ero' && disc.ero !== null && disc.ero !== undefined) return;
-        if ((field === 'nota' || field === 'peso') && (disc.mve ?? disc.ve) !== null && (disc.mve ?? disc.ve) !== undefined) return;
+        const off = disc._official || disc;
+        if (field === 'vc' && off.vc !== null && off.vc !== undefined) return;
+        if (field === 'vf' && off.vf !== null && off.vf !== undefined) return;
+        if (field === 'erp' && off.erp !== null && off.erp !== undefined) return;
+        if (field === 'ero' && off.ero !== null && off.ero !== undefined) return;
+        if ((field === 'nota' || field === 'peso') && (off.mve ?? off.ve) !== null && (off.mve ?? off.ve) !== undefined) return;
 
         const raw = inp.value.trim();
         const val = raw === '' ? null : Number(raw);
@@ -9816,6 +10024,11 @@ document.addEventListener('DOMContentLoaded', () => {
         mpState.dirtyGrades = true;
         setMpGradesStatus('Alterações não salvas', 'warn');
         updateMpPersonalCurSemKpi(aluno);
+        if (mpOverlaySyncTimer) clearTimeout(mpOverlaySyncTimer);
+        mpOverlaySyncTimer = setTimeout(() => {
+          applyPersonalGradesOverlay(aluno, mpState.grades, { forceRecalc: true });
+          updateMpPersonalCurSemKpi(aluno);
+        }, 250);
       });
     });
 
@@ -10827,6 +11040,11 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   if (HAS_MEU_PAINEL && getPersonalAlunoTarget()) {
     switchTab('meu-painel');
+  } else {
+    const selfTarget = getPersonalAlunoTarget();
+    if (selfTarget) {
+      loadMeuPainelData(selfTarget).catch(() => {});
+    }
   }
   refreshIcons();
   } // end startDashboard
