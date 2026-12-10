@@ -141,7 +141,16 @@ export async function loadCareerFromSupabase(ctx, { silent = false } = {}) {
     if (pErr) throw new Error(pErr.message);
 
     const nextData = {};
+    const isLegacyPlaceholder = (n) => /^Local \d+( \(Placeholder\))?$/i.test(String(n || '').trim());
+    const legacyScopes = new Set();
+    const byScope = {};
     (vagaRows || []).forEach((v) => {
+      (byScope[v.scope_key] = byScope[v.scope_key] || []).push(v);
+    });
+    Object.entries(byScope).forEach(([sk, rows]) => {
+      if (stageKey === 'estagio' && rows.every((r) => isLegacyPlaceholder(r.nome))) legacyScopes.add(sk);
+    });
+    (vagaRows || []).filter((v) => !legacyScopes.has(v.scope_key)).forEach((v) => {
       if (!nextData[v.scope_key]) {
         nextData[v.scope_key] = {
           vagas: [],
