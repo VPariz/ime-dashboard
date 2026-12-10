@@ -1,8 +1,8 @@
 """Gerenciador local de contas dos alunos no Supabase Auth (somente Super Admin).
 
 Gera logins no padrão:
-  - Nome composto/completo: "Pedro Silva 29" -> senha_Pedro_Silva_29
-  - Nome de guerra (1 palavra): "Papaleo 28" -> senha_Papaleo_28
+  - Nome composto/completo: "Aluno Exemplo 29" -> senha temporária aleatória forte (CSPRNG)
+  - Nome de guerra (1 palavra): "Exemplo 28" -> senha temporária aleatória forte (CSPRNG)
 
 Uso:
   # 1) Prévia local sem enviar nada (não precisa de chaves)
@@ -12,7 +12,7 @@ Uso:
   python manage_supabase_users.py provision --turma turma_28 --file data.json
 
   # 3) Resetar senha de um aluno que perdeu o acesso
-  python manage_supabase_users.py reset --login "Papaleo 28"
+  python manage_supabase_users.py reset --login "Exemplo 28"
 """
 
 import argparse

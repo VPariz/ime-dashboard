@@ -44,7 +44,7 @@ Projetado para rodar **100% no navegador** (Client-Side) via **GitHub Pages**, c
 
 ## 🛠️ Como Testar Localmente
 
-Basta abrir o arquivo `index.html` diretamente em qualquer navegador ou usar um servidor HTTP leve:
+Como a aplicação utiliza ES Modules nativos (`<script type="module">`), rode um servidor HTTP local leve na raiz do projeto:
 
 ```bash
 cd ime-dashboard
@@ -78,13 +78,16 @@ git push -u origin main
 
 ```text
 ime-dashboard/
-├── index.html               # Interface, modais e layout responsivo
-├── app.js                   # Lógica de filtros, gráficos, simuladores e Supabase
-├── styles.css               # Tema dark executivo, glassmorphism e badges
-├── demo-data.js             # Base fictícia de demonstração (zero dados reais)
-├── supabase-config.js       # Configuração pública do Supabase (URL + Anon Key)
-├── supabase_schema.sql      # Schema Postgres, RLS, RPCs e políticas do Storage
-├── manage_supabase_users.py # Utilitário local para gestão de turmas e publicação
-├── .gitignore               # Ignora arquivos privados de dados e chaves locais
-└── README.md                # Documentação e guia de implantação
+├── index.html                       # Interface, CSP/SRI, modais e layout responsivo
+├── src/                             # ES Modules organizados por responsabilidade (main, tabs, charts, domain, services, ui)
+├── tailwind.generated.css           # Tailwind CSS pré-compilado (zero unsafe-eval)
+├── styles.css                       # Temas (Escuro, Claro, Militar, Ametista), glassmorphism e responsividade
+├── demo-data.js                     # Base fictícia de demonstração (zero dados reais)
+├── supabase-config.js               # Configuração pública do Supabase (URL + Anon Key)
+├── supabase_schema.sql              # Schema Postgres, RLS, RPCs e políticas do Storage
+├── supabase_migration_pending.sql   # Migração incremental idempotente
+├── supabase/functions/admin-users/  # Edge Function administrativa (CORS restrito + CSPRNG + audit_logs)
+├── manage_supabase_users.py         # Utilitário local para gestão de turmas e publicação
+├── .gitignore                       # Ignora arquivos privados de dados, credenciais e node_modules
+└── README.md                        # Documentação e guia de implantação
 ```
