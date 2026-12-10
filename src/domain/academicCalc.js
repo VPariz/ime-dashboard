@@ -257,6 +257,30 @@ export function computeCourseStatsForDataset(DATA, cursoLabel, members, isSEGrou
   };
 }
 
+export function applyScopedRanks(DATA, inScope = () => true) {
+  const all = DATA.alunos || [];
+  const scoped = all.filter((a) => inScope(a));
+  const rankBy = (list, key, tie, field) => {
+    [...list].sort((a, b) => (b[key] ?? 0) - (a[key] ?? 0) || (b[tie] ?? 0) - (a[tie] ?? 0)).forEach((a, i) => {
+      a[field] = i + 1;
+    });
+  };
+  rankBy(scoped, 'mediaGraduacao', 'mediaGeral', 'rankGraduacao');
+  rankBy(scoped, 'mediaGeral', 'mediaGraduacao', 'rankGeral');
+  rankBy(scoped, 'mediaGradPrevia', 'mediaGraduacao', 'rankGradPrevia');
+  rankBy(scoped, 'mediaGeralPrevia', 'mediaGeral', 'rankGeralPrevia');
+  new Set(scoped.map((a) => a.curso).filter(Boolean)).forEach((c) => {
+    const grp = scoped.filter((a) => a.curso === c);
+    rankBy(grp, 'mediaGraduacao', 'mediaGeral', 'rankCurso');
+    rankBy(grp, 'mediaGradPrevia', 'mediaGraduacao', 'rankCursoPrevia');
+  });
+  scoped.forEach((a) => {
+    a.deltaRankGrad = (a.rankGraduacao || 0) - (a.rankGradPrevia || 0);
+    a.deltaRankGeral = (a.rankGeral || 0) - (a.rankGeralPrevia || 0);
+    a.deltaRankCurso = (a.rankCurso || 0) - (a.rankCursoPrevia || 0);
+  });
+}
+
 export function computePartialPreviewMetrics(DATA) {
   const avgArr = (arr) => (arr.length ? r2(arr.reduce((s, v) => s + v, 0) / arr.length) : null);
   (DATA.alunos || []).forEach((aluno) => {

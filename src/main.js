@@ -33,6 +33,7 @@ import {
   computePartialPreviewMetrics,
   enrichLocalDisciplinasStats,
   matchesCourseFilter,
+  applyScopedRanks,
   recalculateDatasetPure,
   recomputeDerivedClientFields,
 } from './domain/academicCalc.js';
@@ -546,6 +547,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function applyFilters() {
+      applyScopedRanks(DATA, (a) => ctx.state.includedVinculos.has(a.vinculo));
       ctx.filteredAlunos = DATA.alunos.filter((aluno) => {
         if (!matchesCourseFilter(aluno.curso, ctx.state.filterCurso)) return false;
         if (!ctx.state.includedVinculos.has(aluno.vinculo)) return false;

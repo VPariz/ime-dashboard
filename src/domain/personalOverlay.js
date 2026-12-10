@@ -142,21 +142,21 @@ export function updateMpPersonalCurSemKpi(ctx, aluno) {
   const rankGradPrev =
     1 +
     (DATA.alunos || []).filter((a) => {
-      if (Number(a.numero) === Number(aluno.numero)) return false;
+      if (Number(a.numero) === Number(aluno.numero) || !ctx.state.includedVinculos.has(a.vinculo)) return false;
       const sc = a.mediaGradPrevia ?? a.mediaGraduacao ?? 0;
       return sc > myGradPrevia || (sc === myGradPrevia && (a.mediaGraduacao || 0) > (aluno.mediaGraduacao || 0));
     }).length;
   const rankGeralPrev =
     1 +
     (DATA.alunos || []).filter((a) => {
-      if (Number(a.numero) === Number(aluno.numero)) return false;
+      if (Number(a.numero) === Number(aluno.numero) || !ctx.state.includedVinculos.has(a.vinculo)) return false;
       const sc = a.mediaGeralPrevia ?? a.mediaGeral ?? 0;
       return sc > myGeralPrevia || (sc === myGeralPrevia && (a.mediaGeral || 0) > (aluno.mediaGeral || 0));
     }).length;
   const rankCursoPrev =
     1 +
     (DATA.alunos || []).filter((a) => {
-      if (Number(a.numero) === Number(aluno.numero) || a.curso !== aluno.curso) return false;
+      if (Number(a.numero) === Number(aluno.numero) || a.curso !== aluno.curso || !ctx.state.includedVinculos.has(a.vinculo)) return false;
       const sc = a.mediaGradPrevia ?? a.mediaGraduacao ?? 0;
       return sc > myGradPrevia || (sc === myGradPrevia && (a.mediaGraduacao || 0) > (aluno.mediaGraduacao || 0));
     }).length;
