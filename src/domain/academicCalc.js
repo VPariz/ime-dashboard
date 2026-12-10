@@ -547,8 +547,8 @@ export function recalculateDatasetPure(DATA, currentSem, { isSemesterParcialFn, 
       .map((d) => d.notaEfetiva);
     const allValid = dis.map((d) => d.notaEfetiva).filter((v) => v !== null);
 
-    const mGrad = avgArr(gradClosed) ?? avgArr(gradAll) ?? 0;
-    const mMil = aluno.cg ? null : avgArr(milClosed) ?? avgArr(milAll) ?? null;
+    const mGrad = avgArr(gradAll) ?? avgArr(gradClosed) ?? 0;
+    const mMil = aluno.cg ? null : avgArr(milAll) ?? avgArr(milClosed) ?? null;
     aluno.mediaGraduacao = mGrad;
     aluno.mediaMilitar = mMil;
     aluno.mediaGeral = aluno.cg || mMil === null ? mGrad : r2(0.8 * mGrad + 0.2 * mMil);

@@ -383,17 +383,17 @@ export function openStudentModal(ctx, num) {
   vBadge.textContent = aluno.vinculo;
 
   document.getElementById('modalStudentRanks').innerHTML =
-    `Fechado: #${aluno.rankGraduacao} Grad · #${aluno.rankGeral} Geral · #${aluno.rankCurso} Curso ` +
+    `Classificação: #${aluno.rankGraduacao} Grad · #${aluno.rankGeral} Geral · #${aluno.rankCurso} Curso ` +
     `<span class="text-cyan-300 font-semibold">(Prévia ${escapeHtml(ctx.currentSem)}: #${aluno.rankGradPrevia ?? aluno.rankGraduacao} Grad · #${aluno.rankGeralPrevia ?? aluno.rankGeral} Geral)</span>`;
 
   document.getElementById('modalCrGrad').textContent = fmtNum(aluno.mediaGraduacao);
   document.getElementById('modalRankGradLabel').innerHTML =
-    `Fechado: ${aluno.rankGraduacao}º de ${ctx.DATA.alunos.length} ` +
+    `Classificação: ${aluno.rankGraduacao}º de ${ctx.DATA.alunos.length} ` +
     `<span class="block text-cyan-300 mt-0.5">Prévia ${escapeHtml(ctx.currentSem)}: ${fmtNum(aluno.mediaGradPrevia ?? aluno.mediaGraduacao)} (#${aluno.rankGradPrevia ?? aluno.rankGraduacao}º ${formatRankDeltaHtml(aluno.deltaRankGrad)})</span>`;
 
   document.getElementById('modalCrGeral').textContent = fmtNum(aluno.mediaGeral);
   document.getElementById('modalRankGeralLabel').innerHTML =
-    `Fechado: ${aluno.rankGeral}º de ${ctx.DATA.alunos.length} ` +
+    `Classificação: ${aluno.rankGeral}º de ${ctx.DATA.alunos.length} ` +
     `<span class="block text-indigo-300 mt-0.5">Prévia ${escapeHtml(ctx.currentSem)}: ${fmtNum(aluno.mediaGeralPrevia ?? aluno.mediaGeral)} (#${aluno.rankGeralPrevia ?? aluno.rankGeral}º ${formatRankDeltaHtml(aluno.deltaRankGeral)})</span>`;
 
   document.getElementById('modalCr32').textContent = fmtNum(aluno.media32);

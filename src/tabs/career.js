@@ -1,4 +1,4 @@
-﻿import { getTurmaCareerStage } from '../state/store.js';
+import { getTurmaCareerStage } from '../state/store.js';
 import { syncMobileBottomNavVisibility } from '../ui/navigation.js';
 import {
   escapeHtml,
@@ -35,7 +35,7 @@ export function getEstagioScore(ctx, aluno) {
 export function getEstagioCriterioLabel(ctx) {
   if (ctx.state.estagioCriterio === 'geral') return 'CR Geral (80/20)';
   if (ctx.state.estagioCriterio === 'cumulativo') return `Graduação com prévia do ${ctx.currentSem}`;
-  return 'CR Graduação oficial (semestres fechados)';
+  return 'CR Graduação (todas as notas lançadas)';
 }
 
 export function getEstagioRankedAlunos(ctx, scopeKey) {

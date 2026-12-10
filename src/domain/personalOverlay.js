@@ -173,7 +173,7 @@ export function updateMpPersonalCurSemKpi(ctx, aluno) {
     elRankPrev.innerHTML = `Prévia: #${rankGradPrev}º Grad · #${rankCursoPrev}º Curso (${formatRankDeltaHtml(deltaGrad)})`;
   }
   if (subEl) {
-    subEl.innerHTML = `Matrícula ${Number(aluno.numero)} · ${escapeHtml(aluno.vinculo)} · Fechado: #${Number(
+    subEl.innerHTML = `Matrícula ${Number(aluno.numero)} · ${escapeHtml(aluno.vinculo)} · Atual: #${Number(
       aluno.rankGraduacao
     )} Grad (#${Number(aluno.rankGeral)} Geral) · <span class="text-cyan-300 font-semibold">Prévia c/ ${escapeHtml(
       currentSem

@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR" class="dark">
 <head>
   <meta charset="UTF-8">
@@ -555,7 +555,7 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
         <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
           <div class="font-bold text-blue-400">CR Graduação (Principal)</div>
-          <p class="text-slate-300 leading-relaxed">Média simples de todas as disciplinas <strong>acadêmicas concluídas</strong> (semestres fechados). Não inclui disciplinas militares nem parciais em andamento.</p>
+          <p class="text-slate-300 leading-relaxed">Média simples de todas as disciplinas <strong>acadêmicas concluídas</strong> (inclui o semestre atual com as notas já lançadas). Não inclui disciplinas militares.</p>
         </div>
         <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
           <div class="font-bold text-emerald-400">Média / CR Militar</div>
@@ -563,7 +563,7 @@
         </div>
         <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
           <div class="font-bold text-indigo-400">CR Geral (80/20)</div>
-          <p class="text-slate-300 leading-relaxed">Média ponderada oficial nos semestres fechados: <strong>0,80 × CR Graduação + 0,20 × CR Militar</strong>. Para alunos CG, coincide com o CR Graduação.</p>
+          <p class="text-slate-300 leading-relaxed">Média ponderada com as notas já lançadas: <strong>0,80 × CR Graduação + 0,20 × CR Militar</strong>. Para alunos CG, coincide com o CR Graduação.</p>
         </div>
         <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
           <div class="font-bold text-amber-400">Média Semestral vs. Cumulativa</div>
@@ -703,12 +703,12 @@
 
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full lg:w-auto">
             <div class="px-3.5 py-2 rounded-xl bg-slate-900/80 border border-blue-500/30 text-center">
-              <div class="text-[10px] font-bold text-blue-400 uppercase">CR Grad (Fechado)</div>
+              <div class="text-[10px] font-bold text-blue-400 uppercase">CR Grad (Atual)</div>
               <div id="mpKpiGrad" class="text-lg font-extrabold text-white font-mono-numbers">-</div>
               <div id="mpKpiGradPrevia" class="text-[10px] font-semibold text-cyan-300 font-mono-numbers mt-0.5">Prévia: -</div>
             </div>
             <div class="px-3.5 py-2 rounded-xl bg-slate-900/80 border border-slate-800 text-center">
-              <div class="text-[10px] font-bold text-indigo-400 uppercase">CR Geral (Fechado)</div>
+              <div class="text-[10px] font-bold text-indigo-400 uppercase">CR Geral (Atual)</div>
               <div id="mpKpiGeral" class="text-lg font-extrabold text-slate-100 font-mono-numbers">-</div>
               <div id="mpKpiGeralPrevia" class="text-[10px] font-semibold text-indigo-300 font-mono-numbers mt-0.5">Prévia: -</div>
             </div>
@@ -718,7 +718,7 @@
               <div id="mpKpiCurSemSub" class="text-[10px] font-semibold text-slate-400 mt-0.5">Semestre atual</div>
             </div>
             <div class="px-3.5 py-2 rounded-xl bg-slate-900/80 border border-slate-800 text-center">
-              <div class="text-[10px] font-bold text-emerald-400 uppercase">Posição (Fechado)</div>
+              <div class="text-[10px] font-bold text-emerald-400 uppercase">Posição (Atual)</div>
               <div id="mpKpiRank" class="text-lg font-extrabold text-emerald-300 font-mono-numbers">-</div>
               <div id="mpKpiRankPrevia" class="text-[10px] font-semibold text-emerald-300/90 font-mono-numbers mt-0.5">Prévia: -</div>
             </div>
@@ -1587,7 +1587,7 @@
               <label for="selectEstagioCriterio" class="text-xs font-semibold text-slate-400">Ordem:</label>
               <select id="selectEstagioCriterio" class="text-xs bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 font-semibold focus:outline-none focus:ring-2 focus:ring-cyan-500">
                 <option value="cumulativo" id="optEstagioCumulativo">Graduação com prévia do 3.2 (inclui notas em andamento)</option>
-                <option value="grad">CR Graduação oficial (só semestres fechados)</option>
+                <option value="grad">CR Graduação (todas as notas lançadas)</option>
                 <option value="geral">CR Geral (80/20)</option>
               </select>
             </div>
