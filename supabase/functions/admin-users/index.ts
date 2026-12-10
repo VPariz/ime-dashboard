@@ -1,14 +1,36 @@
 // Supabase Edge Function: admin-users
 // Permite APENAS ao super_admin criar contas em lote (Nome + Turma) e resetar senhas
 // usando SUPABASE_SERVICE_ROLE_KEY com segurança no servidor.
+// Deploy: supabase functions deploy admin-users --no-verify-jwt
+// (Validação do JWT e do papel super_admin é feita internamente via admin.auth.getUser)
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://vpariz.github.io',
+  'http://localhost:8000',
+  'http://localhost:8765',
+  'http://127.0.0.1:8000',
+  'http://127.0.0.1:8765',
+];
+
+function getAllowedOrigins(): string[] {
+  const raw = (Deno.env.get('ALLOWED_ORIGINS') || '').trim();
+  if (!raw) return DEFAULT_ALLOWED_ORIGINS;
+  return raw.split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean);
+}
+
+function buildCorsHeaders(req: Request): Record<string, string> {
+  const origin = (req.headers.get('Origin') || '').replace(/\/$/, '');
+  const allowed = getAllowedOrigins();
+  const isAllowed = Boolean(origin && allowed.includes(origin));
+  return {
+    'Access-Control-Allow-Origin': isAllowed ? origin : allowed[0],
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
+  };
+}
 
 function stripAccents(str: string): string {
   return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -17,6 +39,38 @@ function stripAccents(str: string): string {
 function titleCase(word: string): string {
   if (!word) return '';
   return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+}
+
+function randomCharFrom(charset: string): string {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return charset[arr[0] % charset.length];
+}
+
+function generateStrongTempPassword(length = 12): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%&*?';
+  const all = upper + lower + digits + symbols;
+
+  const chars = [
+    randomCharFrom(upper),
+    randomCharFrom(lower),
+    randomCharFrom(digits),
+    randomCharFrom(symbols),
+  ];
+  while (chars.length < Math.max(10, length)) {
+    chars.push(randomCharFrom(all));
+  }
+  // Fisher-Yates com CSPRNG
+  const rand = new Uint32Array(chars.length);
+  crypto.getRandomValues(rand);
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = rand[i] % (i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
 }
 
 function buildDefaultCredentials(nome: string, turmaId: string) {
@@ -35,33 +89,42 @@ function buildDefaultCredentials(nome: string, turmaId: string) {
   const loginDisplay = [...selected, turmaNum].join(' ');
   const underscorePart = [...selected, turmaNum].join('_');
   const internalEmail = `${underscorePart.toLowerCase()}@ime.local`;
-  const defaultPassword = `senha_${underscorePart}`;
+  const defaultPassword = generateStrongTempPassword(12);
   return { loginDisplay, internalEmail, defaultPassword };
 }
 
-function jsonResp(body: unknown, status = 200) {
+function jsonResp(req: Request, body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    headers: { ...buildCorsHeaders(req), 'Content-Type': 'application/json' },
   });
 }
 
 Deno.serve(async (req) => {
+  const corsHeaders = buildCorsHeaders(req);
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
+  }
+  if (req.method !== 'POST') {
+    return jsonResp(req, { error: 'Método não permitido.' }, 405);
+  }
+
+  const origin = (req.headers.get('Origin') || '').replace(/\/$/, '');
+  if (origin && !getAllowedOrigins().includes(origin)) {
+    return jsonResp(req, { error: 'Origem não autorizada.' }, 403);
   }
 
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
     if (!supabaseUrl || !serviceKey) {
-      return jsonResp({ error: 'Variáveis SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY ausentes.' }, 500);
+      return jsonResp(req, { error: 'Variáveis SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY ausentes.' }, 500);
     }
 
     const authHeader = req.headers.get('Authorization') || '';
     const token = authHeader.replace(/^Bearer\s+/i, '').trim();
     if (!token) {
-      return jsonResp({ error: 'Token de autenticação ausente.' }, 401);
+      return jsonResp(req, { error: 'Token de autenticação ausente.' }, 401);
     }
 
     const admin = createClient(supabaseUrl, serviceKey, {
@@ -71,7 +134,7 @@ Deno.serve(async (req) => {
     // 1. Validar JWT e confirmar que o chamador é super_admin
     const { data: userData, error: userErr } = await admin.auth.getUser(token);
     if (userErr || !userData?.user) {
-      return jsonResp({ error: 'Sessão inválida ou expirada.' }, 401);
+      return jsonResp(req, { error: 'Sessão inválida ou expirada.' }, 401);
     }
 
     const { data: callerRole, error: roleErr } = await admin
@@ -81,7 +144,7 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (roleErr || callerRole?.role !== 'super_admin') {
-      return jsonResp({ error: 'Acesso negado: ação exclusiva do Super Admin.' }, 403);
+      return jsonResp(req, { error: 'Acesso negado: ação exclusiva do Super Admin.' }, 403);
     }
 
     const body = await req.json();
@@ -92,7 +155,10 @@ Deno.serve(async (req) => {
       const turmaId = String(body.turma_id || '').trim();
       const alunos = Array.isArray(body.alunos) ? body.alunos : [];
       if (!turmaId || alunos.length === 0) {
-        return jsonResp({ error: 'Informe turma_id e lista de alunos.' }, 400);
+        return jsonResp(req, { error: 'Informe turma_id e lista de alunos.' }, 400);
+      }
+      if (alunos.length > 300) {
+        return jsonResp(req, { error: 'Limite máximo de 300 alunos por chamada.' }, 400);
       }
 
       const { data: existingRoles } = await admin
@@ -128,7 +194,7 @@ Deno.serve(async (req) => {
           creds = {
             loginDisplay: base,
             internalEmail: `${under.toLowerCase()}@ime.local`,
-            defaultPassword: `senha_${under}`,
+            defaultPassword: generateStrongTempPassword(12),
           };
         }
 
@@ -168,14 +234,21 @@ Deno.serve(async (req) => {
         });
       }
 
-      return jsonResp({ ok: true, created_count: created.length, skipped_count: skipped.length, created, skipped });
+      await admin.from('audit_logs').insert({
+        actor_user_id: userData.user.id,
+        action: 'provision_turma_users',
+        target: turmaId,
+        details: { created_count: created.length, skipped_count: skipped.length },
+      });
+
+      return jsonResp(req, { ok: true, created_count: created.length, skipped_count: skipped.length, created, skipped });
     }
 
     // 3. Ação: reset_password
     if (action === 'reset_password') {
       const targetUserId = String(body.user_id || '').trim();
       if (!targetUserId) {
-        return jsonResp({ error: 'Informe user_id.' }, 400);
+        return jsonResp(req, { error: 'Informe user_id.' }, 400);
       }
 
       const { data: targetRow, error: targetErr } = await admin
@@ -185,18 +258,14 @@ Deno.serve(async (req) => {
         .maybeSingle();
 
       if (targetErr || !targetRow) {
-        return jsonResp({ error: 'Usuário não encontrado em user_roles.' }, 404);
+        return jsonResp(req, { error: 'Usuário não encontrado em user_roles.' }, 404);
       }
 
       let nextPassword = String(body.new_password || '').trim();
       if (!nextPassword) {
-        if (targetRow.username) {
-          const under = stripAccents(targetRow.username).trim().replace(/\s+/g, '_');
-          nextPassword = `senha_${under}`;
-        } else {
-          const localPart = String(targetRow.email || 'usuario').split('@')[0];
-          nextPassword = `senha_${localPart}`;
-        }
+        nextPassword = generateStrongTempPassword(12);
+      } else if (nextPassword.length < 8) {
+        return jsonResp(req, { error: 'A senha temporária deve ter no mínimo 8 caracteres.' }, 400);
       }
 
       const forceChange = body.force_change !== false;
@@ -204,7 +273,7 @@ Deno.serve(async (req) => {
         password: nextPassword,
       });
       if (updAuthErr) {
-        return jsonResp({ error: updAuthErr.message }, 400);
+        return jsonResp(req, { error: updAuthErr.message }, 400);
       }
 
       await admin
@@ -212,7 +281,14 @@ Deno.serve(async (req) => {
         .update({ must_change_password: forceChange })
         .eq('user_id', targetUserId);
 
-      return jsonResp({
+      await admin.from('audit_logs').insert({
+        actor_user_id: userData.user.id,
+        action: 'reset_password',
+        target: targetUserId,
+        details: { username: targetRow.username || targetRow.email, force_change: forceChange },
+      });
+
+      return jsonResp(req, {
         ok: true,
         user_id: targetUserId,
         username: targetRow.username || targetRow.email,
@@ -224,17 +300,25 @@ Deno.serve(async (req) => {
     // 4. Ação: delete_user
     if (action === 'delete_user') {
       const targetUserId = String(body.user_id || '').trim();
-      if (!targetUserId) return jsonResp({ error: 'Informe user_id.' }, 400);
+      if (!targetUserId) return jsonResp(req, { error: 'Informe user_id.' }, 400);
       if (targetUserId === userData.user.id) {
-        return jsonResp({ error: 'Você não pode remover sua própria conta de Super Admin.' }, 400);
+        return jsonResp(req, { error: 'Você não pode remover sua própria conta de Super Admin.' }, 400);
       }
       const { error: delErr } = await admin.auth.admin.deleteUser(targetUserId);
-      if (delErr) return jsonResp({ error: delErr.message }, 400);
-      return jsonResp({ ok: true, deleted: targetUserId });
+      if (delErr) return jsonResp(req, { error: delErr.message }, 400);
+
+      await admin.from('audit_logs').insert({
+        actor_user_id: userData.user.id,
+        action: 'delete_user',
+        target: targetUserId,
+        details: {},
+      });
+
+      return jsonResp(req, { ok: true, deleted: targetUserId });
     }
 
-    return jsonResp({ error: `Ação desconhecida: ${action}` }, 400);
+    return jsonResp(req, { error: `Ação desconhecida: ${action}` }, 400);
   } catch (err) {
-    return jsonResp({ error: err instanceof Error ? err.message : String(err) }, 500);
+    return jsonResp(req, { error: err instanceof Error ? err.message : String(err) }, 500);
   }
 });

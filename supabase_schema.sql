@@ -467,7 +467,7 @@ $$;
 
 grant execute on function public.bump_my_turma_version(text) to authenticated;
 
--- 12c. Notas Pessoais do Semestre Atual (2 a 7 VEs com peso, VC, VF)
+-- 12c. Notas Pessoais do Semestre Atual (2 a 7 VEs com peso, VC, VF, ERP e ERO)
 create table if not exists public.student_current_grades (
   turma_id text not null references public.turmas(id) on delete cascade,
   semestre text not null,
@@ -477,19 +477,24 @@ create table if not exists public.student_current_grades (
     check (jsonb_typeof(ve_items) = 'array' and jsonb_array_length(ve_items) <= 7),
   vc numeric(4,2) check (vc is null or (vc >= 0 and vc <= 10)),
   vf numeric(4,2) check (vf is null or (vf >= 0 and vf <= 10)),
+  erp numeric(4,2) check (erp is null or (erp >= 0 and erp <= 10)),
+  ero numeric(4,2) check (ero is null or (ero >= 0 and ero <= 10)),
   note text check (note is null or char_length(note) <= 300),
   updated_at timestamptz not null default now(),
   primary key (turma_id, semestre, aluno_numero, codigo)
 );
 
+alter table public.student_current_grades add column if not exists erp numeric(4,2) check (erp is null or (erp >= 0 and erp <= 10));
+alter table public.student_current_grades add column if not exists ero numeric(4,2) check (ero is null or (ero >= 0 and ero <= 10));
+
 alter table public.student_current_grades enable row level security;
 
+-- Isolamento estrito: notas pessoais/rascunhos sao privadas do proprio aluno (gestor nao le nem edita rascunhos de terceiros)
 drop policy if exists "student_current_grades_rw" on public.student_current_grades;
 create policy "student_current_grades_rw"
 on public.student_current_grades for all to authenticated
 using (
   public.get_my_role() = 'super_admin'
-  or (public.get_my_role() = 'gestor' and turma_id = public.get_my_turma_id())
   or (
     turma_id = public.get_my_turma_id()
     and public.get_my_aluno_numero() is not null
@@ -498,7 +503,6 @@ using (
 )
 with check (
   public.get_my_role() = 'super_admin'
-  or (public.get_my_role() = 'gestor' and turma_id = public.get_my_turma_id())
   or (
     turma_id = public.get_my_turma_id()
     and public.get_my_aluno_numero() is not null

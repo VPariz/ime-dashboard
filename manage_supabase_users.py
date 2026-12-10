@@ -23,6 +23,7 @@ import json
 import math
 import os
 import re
+import secrets
 import sys
 import unicodedata
 import urllib.error
@@ -42,7 +43,28 @@ def title_word(word: str) -> str:
     return word[:1].upper() + word[1:].lower() if word else ""
 
 
-def build_default_credentials(nome: str, turma_id: str) -> dict:
+def generate_strong_temp_password(length: int = 12) -> str:
+    """Gera senha temporária aleatória forte usando CSPRNG (secrets)."""
+    upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    lower = "abcdefghijkmnopqrstuvwxyz"
+    digits = "23456789"
+    symbols = "!@#$%&*?"
+    all_chars = upper + lower + digits + symbols
+    chars = [
+        secrets.choice(upper),
+        secrets.choice(lower),
+        secrets.choice(digits),
+        secrets.choice(symbols),
+    ]
+    while len(chars) < max(10, length):
+        chars.append(secrets.choice(all_chars))
+    for i in range(len(chars) - 1, 0, -1):
+        j = secrets.randbelow(i + 1)
+        chars[i], chars[j] = chars[j], chars[i]
+    return "".join(chars)
+
+
+def build_default_credentials(nome: str, turma_id: str, legacy_password: bool = False) -> dict:
     m = re.search(r"\d+", str(turma_id or ""))
     turma_num = m.group(0) if m else "28"
     words = [w for w in re.sub(r"[^a-zA-Z0-9\s]", " ", strip_accents(nome)).split() if w]
@@ -56,7 +78,7 @@ def build_default_credentials(nome: str, turma_id: str) -> dict:
     return {
         "username": login_display,
         "email": f"{underscore.lower()}@ime.local",
-        "password": f"senha_{underscore}",
+        "password": f"senha_{underscore}" if legacy_password else generate_strong_temp_password(12),
     }
 
 
@@ -128,8 +150,15 @@ def require_env() -> tuple[str, str]:
 
 
 def anonymize_dataset_dict(parsed: dict) -> dict:
-    """Garante que o JSON enviado ao Storage tenha apenas 'Aluno #<numero>'."""
+    """Garante que o JSON enviado ao Storage tenha apenas 'Aluno #<numero>' e nenhum rascunho pessoal."""
     name_to_anon: dict[str, str] = {}
+    client_only_aluno_keys = {
+        "vfRiskSubjects", "maxVf32", "avgVf32", "vfRiskCount", "vfRiskLevel",
+        "_perfilPublico", "_ativoNoPainel",
+        "mediaGradPrevia", "mediaMilPrevia", "mediaGeralPrevia",
+        "rankGradPrevia", "rankGeralPrevia", "rankCursoPrevia",
+        "deltaRankGrad", "deltaRankGeral", "deltaRankCurso",
+    }
     for al in parsed.get("alunos") or []:
         num = int(al["numero"])
         anon_label = f"Aluno #{num}"
@@ -142,6 +171,14 @@ def anonymize_dataset_dict(parsed: dict) -> dict:
         al["nome"] = anon_label
         if "nomeGuerra" in al:
             al["nomeGuerra"] = anon_label
+        for ck in client_only_aluno_keys:
+            al.pop(ck, None)
+        for d in al.get("disciplinas") or []:
+            if d.get("_hasPersonalDraft") and isinstance(d.get("_official"), dict):
+                d.update(d["_official"])
+            d.pop("_hasPersonalDraft", None)
+            d.pop("_official", None)
+            d.pop("_manualNf", None)
 
     for comp in parsed.get("cursosComparativo") or []:
         best = str(comp.get("melhorAluno") or "").strip()
@@ -366,54 +403,61 @@ def upload_turma_dataset_to_storage(base_url: str, service_key: str, turma_id: s
 
 
 def cmd_preview(args: argparse.Namespace) -> None:
-    alunos = load_alunos(Path(args.file), Path(args.csv) if args.csv else None)
+    alunos = load_alunos(Path(args.file), Path(args.csv) if args.csv else None, turma_id=args.turma)
     seen = set()
     rows = []
+    use_legacy = bool(getattr(args, "legacy_password", False))
     for a in alunos:
-        creds = build_default_credentials(a["nome"], args.turma)
+        creds = build_default_credentials(a["nome"], args.turma, legacy_password=use_legacy)
         if creds["email"] in seen:
             base = re.sub(r"\s+(\d+)$", f" {a['numero']} \\1", creds["username"])
             under = base.replace(" ", "_")
             creds = {
                 "username": base,
                 "email": f"{under.lower()}@ime.local",
-                "password": f"senha_{under}",
+                "password": f"senha_{under}" if use_legacy else generate_strong_temp_password(12),
             }
         seen.add(creds["email"])
         rows.append((a["numero"], a["nome"], creds["username"], creds["password"], creds["email"]))
 
     print(f"Prévia de {len(rows)} credenciais para {args.turma}:")
     for r in rows[:20]:
-        print(f"  Nº {r[0]} | {r[1]:<22} -> Login: {r[2]:<22} | Senha: {r[3]}")
+        print(f"  Nº {r[0]} | {r[1]:<22} -> Login: {r[2]:<22} | Senha temp: {r[3]}")
     if len(rows) > 20:
         print(f"  ... (+{len(rows) - 20} alunos)")
 
     if args.out_csv:
         with Path(args.out_csv).open("w", encoding="utf-8", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["Matricula", "NomeDataset", "Login", "SenhaPadrao", "EmailInterno"])
+            w.writerow(["Matricula", "NomeDataset", "Login", "SenhaTemporaria", "EmailInterno"])
             w.writerows(rows)
         print(f"Exportado em {args.out_csv} (NÃO suba este arquivo para o GitHub!).")
 
 
 def cmd_provision(args: argparse.Namespace) -> None:
     url, key = require_env()
-    alunos = load_alunos(Path(args.file), Path(args.csv) if args.csv else None)
+    alunos = load_alunos(Path(args.file), Path(args.csv) if args.csv else None, turma_id=args.turma)
     existing = sb_request(url, key, "GET", f"/rest/v1/user_roles?select=user_id,email,aluno_numero&turma_id=eq.{urllib.parse.quote(args.turma)}")
     by_num = {int(r["aluno_numero"]): r["user_id"] for r in existing if r.get("aluno_numero") is not None}
     used_emails = {str(r["email"]).lower() for r in existing if r.get("email")}
+    use_legacy = bool(getattr(args, "legacy_password", False))
 
     created = 0
     skipped = 0
+    created_rows = []
     for a in alunos:
         if a["numero"] in by_num:
             skipped += 1
             continue
-        creds = build_default_credentials(a["nome"], args.turma)
+        creds = build_default_credentials(a["nome"], args.turma, legacy_password=use_legacy)
         if creds["email"] in used_emails:
             base = re.sub(r"\s+(\d+)$", f" {a['numero']} \\1", creds["username"])
             under = base.replace(" ", "_")
-            creds = {"username": base, "email": f"{under.lower()}@ime.local", "password": f"senha_{under}"}
+            creds = {
+                "username": base,
+                "email": f"{under.lower()}@ime.local",
+                "password": f"senha_{under}" if use_legacy else generate_strong_temp_password(12),
+            }
 
         try:
             u = sb_request(url, key, "POST", "/auth/v1/admin/users", {
@@ -434,12 +478,19 @@ def cmd_provision(args: argparse.Namespace) -> None:
             })
             used_emails.add(creds["email"])
             created += 1
-            print(f"[OK] {creds['username']} ({creds['password']})")
+            created_rows.append((a["numero"], a["nome"], creds["username"], creds["password"], creds["email"]))
+            print(f"[OK] {creds['username']} (senha temp: {creds['password']})")
         except Exception as exc:
             skipped += 1
             print(f"[SKIP] Nº {a['numero']} {a['nome']}: {exc}", file=sys.stderr)
 
     print(f"Concluído: {created} criado(s), {skipped} ignorado(s).")
+    if getattr(args, "out_csv", None) and created_rows:
+        with Path(args.out_csv).open("w", encoding="utf-8", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["Matricula", "NomeDataset", "Login", "SenhaTemporaria", "EmailInterno"])
+            w.writerows(created_rows)
+        print(f"Credenciais criadas salvas em {args.out_csv} (NÃO suba este arquivo para o GitHub!).")
     sync_student_profiles(url, key, args.turma, alunos)
     if Path(args.file).suffix.lower() in {".json", ".js"}:
         upload_turma_dataset_to_storage(url, key, args.turma, Path(args.file))
@@ -526,10 +577,12 @@ def cmd_reset(args: argparse.Namespace) -> None:
     uid = target["user_id"]
     if args.password:
         next_pw = args.password
-    else:
+    elif getattr(args, "legacy_password", False):
         uname = target.get("username") or args.login
         under = re.sub(r"\s+", "_", strip_accents(uname).strip())
         next_pw = f"senha_{under}"
+    else:
+        next_pw = generate_strong_temp_password(12)
 
     sb_request(url, key, "PUT", f"/auth/v1/admin/users/{uid}", {"password": next_pw})
     sb_request(url, key, "PATCH", f"/rest/v1/user_roles?user_id=eq.{uid}", {"must_change_password": True})
@@ -540,17 +593,20 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Gerenciar contas de alunos no Supabase")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    p_prev = sub.add_parser("preview", help="Ver logins e senhas padrão gerados localmente")
+    p_prev = sub.add_parser("preview", help="Ver logins e senhas temporárias gerados localmente")
     p_prev.add_argument("--turma", required=True, help="Ex: turma_28")
     p_prev.add_argument("--file", required=True, help="Caminho para data.json ou data.js")
     p_prev.add_argument("--csv", help="CSV opcional (Matricula,NomeCompleto)")
     p_prev.add_argument("--out-csv", help="Salvar prévia em CSV local")
+    p_prev.add_argument("--legacy-password", action="store_true", help="Usar padrão legado senha_Nome_Turma (não recomendado)")
     p_prev.set_defaults(func=cmd_preview)
 
     p_prov = sub.add_parser("provision", help="Criar contas reais no Supabase Auth + user_roles e publicar dataset no Storage")
     p_prov.add_argument("--turma", required=True, help="Ex: turma_28")
     p_prov.add_argument("--file", required=True, help="Caminho para data.json ou data.js")
     p_prov.add_argument("--csv", help="CSV opcional (Matricula,NomeCompleto)")
+    p_prov.add_argument("--out-csv", help="Salvar credenciais criadas em CSV local (gitignored)")
+    p_prov.add_argument("--legacy-password", action="store_true", help="Usar padrão legado senha_Nome_Turma (não recomendado)")
     p_prov.set_defaults(func=cmd_provision)
 
     p_sync = sub.add_parser("sync-profiles", help="Sincronizar nomes reais na tabela student_profiles (protegida por RLS)")
@@ -576,9 +632,10 @@ def main() -> None:
     p_av.add_argument("--folder", required=True, help="Pasta com arquivos <matricula>.webp")
     p_av.set_defaults(func=cmd_publish_avatars)
 
-    p_res = sub.add_parser("reset", help="Resetar senha de um aluno (volta para senha padrão ou definida)")
+    p_res = sub.add_parser("reset", help="Resetar senha de um aluno (gera senha temporária forte aleatória)")
     p_res.add_argument("--login", required=True, help='Login (ex: "Aluno 28" ou "Discente 29") ou e-mail')
-    p_res.add_argument("--password", help="Senha temporária opcional (se omitida, usa senha_Nome_Turma)")
+    p_res.add_argument("--password", help="Senha temporária opcional (se omitida, gera senha aleatória forte)")
+    p_res.add_argument("--legacy-password", action="store_true", help="Usar padrão legado senha_Nome_Turma (não recomendado)")
     p_res.set_defaults(func=cmd_reset)
 
     args = p.parse_args()

@@ -3,44 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Painel Acadêmico • Engenharia</title>
-  
+
   <!-- SVG Favicon -->
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚔️</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%2216%22 fill=%22%230f172a%22/><path d=%22M14 44L26 26L36 34L50 18%22 stroke=%22%2338bdf8%22 stroke-width=%226%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 fill=%22none%22/><circle cx=%2250%22 cy=%2218%22 r=%225%22 fill=%22%2310b981%22/></svg>">
 
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: {
-            brand: {
-              50: '#eef2ff',
-              100: '#e0e7ff',
-              500: '#6366f1',
-              600: '#4f46e5',
-              700: '#4338ca',
-              800: '#3730a3',
-              900: '#312e81',
-              navy: '#0b0f19',
-              dark: '#111827'
-            }
-          }
-        }
-      }
-    }
-  </script>
+  <!-- Precompiled Tailwind CSS -->
+  <link rel="stylesheet" href="tailwind.generated.css?v=20261209c">
 
-  <!-- Chart.js CDN -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <!-- Lucide Icons CDN -->
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Chart.js & Lucide Icons (pinned versions + SRI) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.475.0/dist/umd/lucide.min.js" integrity="sha384-prOTt12iGU6/k2uoXJ3az4BWS2qoxykgxJb6pjfmRK7MYOMnMe7bWWBMPZqxwVks" crossorigin="anonymous"></script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=20261209a">
+  <link rel="stylesheet" href="styles.css?v=20261209c">
 </head>
 <body class="bg-[#0b0f19] text-slate-100 min-h-screen antialiased selection:bg-indigo-600 selection:text-white">
 
@@ -61,10 +38,10 @@
           </div>
         </div>
         <select id="authSelectTheme" class="text-xs bg-slate-900/90 border border-slate-700/80 rounded-xl px-2.5 py-1.5 text-slate-200 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" title="Escolher tema de cores">
-          <option value="dark">🌙 Escuro</option>
-          <option value="light">☀️ Claro</option>
-          <option value="military">🪖 Militar</option>
-          <option value="midnight">🌌 Ametista</option>
+          <option value="dark">Tema Escuro</option>
+          <option value="light">Tema Claro</option>
+          <option value="military">Tema Militar</option>
+          <option value="midnight">Tema Ametista</option>
         </select>
       </div>
 
@@ -101,8 +78,9 @@
             <span>Entrar com Google institucional</span>
           </button>
 
-          <p class="text-[10.5px] text-slate-500 text-center leading-relaxed">
-            🔒 No 1º acesso você apenas seleciona seu nome. Seu perfil inicia protegido em modo anônimo.
+          <p class="text-[10.5px] text-slate-500 text-center leading-relaxed flex items-center justify-center gap-1.5">
+            <i data-lucide="lock" class="w-3 h-3 shrink-0"></i>
+            <span>No 1º acesso você apenas seleciona seu nome. Seu perfil inicia anônimo por padrão.</span>
           </p>
 
           <!-- Collapsible Fallback Login Form -->
@@ -326,25 +304,25 @@
   <div id="appShell" class="hidden">
   <!-- Top Navigation Bar -->
   <header class="sticky top-0 z-40 glass-panel border-b border-slate-800/80">
-    <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-h-[3.5rem] py-2 sm:py-0 sm:h-20 flex flex-wrap md:flex-nowrap items-center justify-between gap-2 sm:gap-4">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 md:h-20 flex items-center justify-between gap-2 sm:gap-4">
       
       <!-- Brand & Title -->
       <div class="flex items-center gap-2 sm:gap-3.5 min-w-0">
-        <div class="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-indigo-500 to-emerald-600 p-[1px] shadow-lg shadow-indigo-500/20 flex items-center justify-center shrink-0">
-          <div class="w-full h-full bg-slate-950 rounded-[11px] flex items-center justify-center font-extrabold text-indigo-400 text-xs sm:text-base">
+        <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-emerald-600 p-[1px] shadow-lg shadow-indigo-500/20 flex items-center justify-center shrink-0">
+          <div class="w-full h-full bg-slate-950 rounded-[11px] flex items-center justify-center font-extrabold text-indigo-400 text-[11px] sm:text-sm">
             ENG
           </div>
         </div>
         <div class="min-w-0">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <h1 class="font-extrabold text-sm sm:text-xl tracking-tight text-white flex items-center gap-1.5 flex-wrap">
-              <span class="whitespace-nowrap">Painel Acadêmico</span>
-              <span id="headerTurmaBadge" class="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30 font-semibold whitespace-nowrap">Turma 28</span>
-              <select id="selectTurmaHeader" class="hidden text-[11px] bg-slate-900/90 border border-purple-500/40 rounded-full px-2 py-0.5 text-purple-300 font-bold focus:outline-none focus:ring-2 focus:ring-purple-500 max-w-[140px] sm:max-w-none" title="Super Admin: alternar turma"></select>
-              <span id="headerSemestreBadge" class="inline-block text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold whitespace-nowrap">Sem. 3.2</span>
+          <div class="flex items-center gap-1.5">
+            <h1 class="font-extrabold text-sm sm:text-lg tracking-tight text-white flex items-center gap-1.5 min-w-0">
+              <span class="whitespace-nowrap truncate">Painel Acadêmico</span>
+              <span id="headerTurmaBadge" class="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30 font-semibold whitespace-nowrap shrink-0">Turma 28</span>
+              <select id="selectTurmaHeader" class="hidden text-[11px] bg-slate-900/90 border border-purple-500/40 rounded-full px-2.5 py-0.5 text-purple-300 font-bold focus:outline-none focus:ring-2 focus:ring-purple-500 whitespace-nowrap shrink-0" title="Alternar turma"></select>
+              <span id="headerSemestreBadge" class="hidden sm:inline-block text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold whitespace-nowrap shrink-0">Sem. 3.2</span>
             </h1>
           </div>
-          <p id="headerUpdatedAtWrap" class="text-[11px] text-slate-400 font-medium flex items-center gap-1.5 mt-0.5 truncate">
+          <p id="headerUpdatedAtWrap" class="hidden sm:flex text-[11px] text-slate-400 font-medium items-center gap-1.5 mt-0.5 truncate">
             <i data-lucide="clock" class="w-3 h-3 text-slate-500 shrink-0"></i>
             <span id="headerUpdatedAtText">Última atualização: —</span>
           </p>
@@ -352,28 +330,28 @@
       </div>
 
       <!-- Device Mode Switcher, Theme Selector, Quick Search & Actions -->
-      <div class="flex items-center justify-between md:justify-end gap-1.5 sm:gap-2.5 w-full md:w-auto flex-wrap">
+      <div class="flex items-center justify-end gap-1.5 sm:gap-2.5 shrink-0">
 
-        <!-- Theme Switcher -->
-        <select id="selectTheme" class="text-xs bg-slate-900/90 border border-slate-700/80 rounded-xl px-2 sm:px-2.5 py-1.5 text-slate-200 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" title="Escolher tema de cores">
-          <option value="dark">🌙 Escuro</option>
-          <option value="light">☀️ Claro</option>
-          <option value="military">🪖 Militar</option>
-          <option value="midnight">🌌 Ametista</option>
+        <!-- Theme Switcher (Desktop) -->
+        <select id="selectTheme" class="hidden md:block min-w-[98px] text-xs bg-slate-900/90 border border-slate-700/80 rounded-xl px-2.5 py-1.5 text-slate-200 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 whitespace-nowrap shrink-0" title="Escolher tema de cores">
+          <option value="dark">Escuro</option>
+          <option value="light">Claro</option>
+          <option value="military">Militar</option>
+          <option value="midnight">Ametista</option>
         </select>
 
-        <!-- Device Mode Switcher (Celular vs Computador) -->
-        <div class="flex items-center gap-0.5 p-1 bg-slate-900/90 border border-slate-700/80 rounded-xl" id="deviceModeSwitcher">
-          <button id="btnModeMobile" class="px-2.5 py-1 text-xs font-bold rounded-lg transition flex items-center gap-1.5 text-slate-400 hover:text-white" title="Ativar versão otimizada para celular">
-            <i data-lucide="smartphone" class="w-3.5 h-3.5 shrink-0"></i> <span class="hidden sm:inline">Celular</span>
+        <!-- Device Mode Switcher (Desktop) -->
+        <div class="hidden md:flex items-center gap-0.5 p-1 bg-slate-900/90 border border-slate-700/80 rounded-xl" id="deviceModeSwitcher">
+          <button id="btnModeMobile" class="px-2.5 py-1 text-xs font-bold rounded-lg transition flex items-center gap-1.5 text-slate-400 hover:text-white" title="Ativar visualização compacta (celular)">
+            <i data-lucide="smartphone" class="w-3.5 h-3.5 shrink-0"></i> <span class="hidden lg:inline">Celular</span>
           </button>
-          <button id="btnModeDesktop" class="px-2.5 py-1 text-xs font-bold rounded-lg transition flex items-center gap-1.5 text-slate-400 hover:text-white" title="Ativar versão para computador">
-            <i data-lucide="monitor" class="w-3.5 h-3.5 shrink-0"></i> <span class="hidden sm:inline">PC</span>
+          <button id="btnModeDesktop" class="px-2.5 py-1 text-xs font-bold rounded-lg transition flex items-center gap-1.5 text-slate-400 hover:text-white" title="Ativar visualização ampla (PC)">
+            <i data-lucide="monitor" class="w-3.5 h-3.5 shrink-0"></i> <span class="hidden lg:inline">PC</span>
           </button>
         </div>
 
         <!-- Desktop Quick Search -->
-        <div class="relative hidden md:block w-64 lg:w-72">
+        <div class="relative hidden md:block w-56 lg:w-68">
           <i data-lucide="search" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400"></i>
           <input 
             type="text" 
@@ -389,18 +367,19 @@
           id="btnMobileSearchToggle" 
           class="md:hidden p-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white transition"
           title="Pesquisar aluno"
+          aria-label="Pesquisar aluno"
         >
           <i data-lucide="search" class="w-4 h-4"></i>
         </button>
 
-        <!-- Export CSV Button -->
+        <!-- Export CSV Button (Desktop) -->
         <button 
           id="btnExportCSV"
-          class="flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-semibold bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 rounded-xl text-slate-200 transition shadow-sm"
+          class="hidden md:flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 rounded-xl text-slate-200 transition shadow-sm"
           title="Exportar dados filtrados em CSV"
         >
           <i data-lucide="download" class="w-3.5 h-3.5 text-blue-400"></i>
-          <span class="hidden sm:inline">CSV</span>
+          <span>CSV</span>
         </button>
 
         <!-- Auth Status & Logout/Switch Button -->
@@ -411,14 +390,14 @@
             class="hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-purple-500/40 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 transition"
             title="Alternar entre visão de Admin e visão de Aluno comum"
           ></button>
-          <span id="authSessionBadge" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-slate-700 bg-slate-900/90 text-slate-300 max-w-[140px] truncate"></span>
+          <span id="authSessionBadge" class="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-slate-700 bg-slate-900/90 text-slate-300 max-w-[140px] truncate"></span>
           <button
             id="btnAuthAction"
-            class="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs font-semibold bg-slate-900/90 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 rounded-xl text-slate-200 hover:text-rose-200 transition shadow-sm"
+            class="hidden md:flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-900/90 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 rounded-xl text-slate-200 hover:text-rose-200 transition shadow-sm"
             title="Sair / trocar acesso"
           >
             <i data-lucide="log-out" class="w-3.5 h-3.5 text-rose-400"></i>
-            <span class="hidden sm:inline" id="authActionLabel">Sair</span>
+            <span id="authActionLabel">Sair</span>
           </button>
         </div>
       </div>
@@ -763,8 +742,9 @@
             </span>
           </label>
           <div class="flex items-center gap-2 shrink-0">
-            <span id="mpPrivacyStatusBadge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700">
-              🔒 Anônimo para a turma
+            <span id="mpPrivacyStatusBadge" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700">
+              <i data-lucide="lock" class="w-3 h-3"></i>
+              <span>Anônimo para a turma</span>
             </span>
             <span id="mpPrivacySaveStatus" class="text-[11px] font-semibold text-emerald-400 hidden"></span>
           </div>
@@ -899,7 +879,7 @@
               <span class="flex items-center gap-1 text-[11px] text-indigo-400 font-semibold"><span class="w-2.5 h-2.5 rounded-sm bg-indigo-500"></span> CR Geral</span>
             </div>
           </div>
-          <div class="relative h-80">
+          <div class="relative h-64 sm:h-80">
             <canvas id="chartCursos"></canvas>
           </div>
         </div>
@@ -920,7 +900,7 @@
               <button data-metric="cumulativo" class="px-2.5 py-1 text-xs font-bold rounded-lg text-slate-400 hover:text-white transition">Cumulativo</button>
             </div>
           </div>
-          <div class="relative h-80">
+          <div class="relative h-64 sm:h-80">
             <canvas id="chartEvolucao"></canvas>
           </div>
         </div>
@@ -937,7 +917,7 @@
             Distribuição de Vínculo
           </h3>
           <p class="text-xs text-slate-400 mb-4">Composição da turma por tipo de vínculo</p>
-          <div class="relative h-60">
+          <div class="relative h-52 sm:h-60">
             <canvas id="chartVinculo"></canvas>
           </div>
         </div>
@@ -952,7 +932,7 @@
             <span class="text-xs text-slate-400">Densidade Acadêmica</span>
           </div>
           <p class="text-xs text-slate-400 mb-4">Quantos alunos atingiram cada intervalo de Coeficiente de Rendimento na Graduação</p>
-          <div class="relative h-60">
+          <div class="relative h-52 sm:h-60">
             <canvas id="chartDistribuicao"></canvas>
           </div>
         </div>
@@ -980,8 +960,8 @@
           <div class="flex flex-wrap items-center gap-3">
             <!-- Course Metric Mode Toggle (Semestral vs Cumulativo) -->
             <div class="flex items-center gap-1 p-0.5 bg-slate-900 border border-slate-700 rounded-xl" id="toggleCourseMetric">
-              <button data-metric="semestral" class="px-3 py-1 text-xs font-bold rounded-lg bg-blue-600 text-white transition">📅 Média Semestral</button>
-              <button data-metric="cumulativo" class="px-3 py-1 text-xs font-bold rounded-lg text-slate-400 hover:text-white transition">📈 CR Cumulativo</button>
+              <button data-metric="semestral" class="px-3 py-1 text-xs font-bold rounded-lg bg-blue-600 text-white transition">Semestral</button>
+              <button data-metric="cumulativo" class="px-3 py-1 text-xs font-bold rounded-lg text-slate-400 hover:text-white transition">Cumulativo</button>
             </div>
 
             <div class="flex items-center gap-2">
@@ -1006,7 +986,7 @@
           <!-- Populated by JS -->
         </div>
 
-        <div class="relative h-96 mt-4">
+        <div class="relative h-72 sm:h-96 mt-4">
           <canvas id="chartCursosEvolucao"></canvas>
         </div>
       </div>
@@ -1079,7 +1059,7 @@
           <!-- Populated by JS -->
         </div>
 
-        <div class="relative h-72">
+        <div class="relative h-60 sm:h-72">
           <canvas id="chartCourseHeadToHead"></canvas>
         </div>
       </div>
@@ -1476,7 +1456,7 @@
             </div>
           </div>
         </div>
-        <div class="relative h-80">
+        <div class="relative h-64 sm:h-80">
           <canvas id="chartComparator"></canvas>
         </div>
       </div>
@@ -1585,14 +1565,14 @@
         <!-- Live Identity & Demo Role Simulation Strip -->
         <div id="careerLiveBanner" class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900/75 border border-slate-800 text-xs">
           <div class="flex items-center gap-2 flex-wrap">
-            <span id="careerRealtimePill" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">🟢 Ao Vivo</span>
+            <span id="careerRealtimePill" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"><span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>Ao Vivo</span></span>
             <span id="careerIdentityNotice" class="text-slate-300"></span>
           </div>
           <div id="demoCareerRoleWrap" class="hidden flex items-center gap-2">
             <label for="selectDemoCareerRole" class="text-[11px] font-semibold text-amber-300">Simular visão:</label>
             <select id="selectDemoCareerRole" class="text-[11px] bg-slate-950 border border-amber-500/40 rounded-lg px-2 py-1 text-amber-200 font-bold focus:outline-none">
-              <option value="gestor">✏️ Coordenação (edita vagas e tudo)</option>
-              <option value="viewer">👁️ Aluno (só suas opções)</option>
+              <option value="gestor">Coordenação (edita vagas e tudo)</option>
+              <option value="viewer">Aluno (só suas opções)</option>
             </select>
           </div>
         </div>
@@ -1737,7 +1717,7 @@
             </h2>
             <p class="text-xs text-slate-400 mt-1">
               Importe notas de planilhas (<strong class="text-slate-200">.xlsx, .xls, .csv, .json, data.js</strong>) ou edite diretamente na grade estilo Excel.
-              <span class="text-amber-300 font-semibold">Semestres anteriores permanecem bloqueados (🔒) para preservar o histórico consolidado.</span>
+              <span class="text-amber-300 font-semibold">Semestres anteriores permanecem bloqueados para preservar o histórico consolidado.</span>
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -1964,7 +1944,7 @@
               <span>2. Planilha Interativa de Notas</span>
             </h3>
             <p class="text-[11px] text-slate-400 mt-0.5">
-              Navegue com <kbd class="px-1 py-0.5 bg-slate-800 rounded text-[10px]">Tab</kbd> ou <kbd class="px-1 py-0.5 bg-slate-800 rounded text-[10px]">↑ ↓</kbd>. Semestres fechados ficam em modo somente leitura (🔒).
+              Navegue com <kbd class="px-1 py-0.5 bg-slate-800 rounded text-[10px]">Tab</kbd> ou <kbd class="px-1 py-0.5 bg-slate-800 rounded text-[10px]">↑ ↓</kbd>. Semestres fechados ficam em modo somente leitura.
             </p>
           </div>
 
@@ -2120,62 +2100,60 @@
   </main>
 
   <!-- MODAL: FICHA COMPLETA DO ALUNO -->
-  <div id="studentModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-3 sm:p-6 overflow-y-auto modal-overlay">
-    <div class="relative w-full max-w-4xl bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl overflow-hidden my-8 animate-fade-in flex flex-col max-h-[90vh]">
+  <div id="studentModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-0 sm:p-6 overflow-hidden modal-overlay">
+    <div class="relative w-full max-w-4xl bg-slate-900 border border-slate-700 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden animate-fade-in flex flex-col max-h-[92vh]">
       
       <!-- Modal Header -->
-      <div class="p-6 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border-b border-slate-800 flex items-start justify-between">
-        <div class="flex items-center gap-4">
-          <div class="relative shrink-0">
-            <div id="modalAvatar" class="w-14 h-14 rounded-2xl bg-blue-600/30 border border-blue-500/50 flex items-center justify-center font-extrabold text-xl text-blue-300 overflow-hidden">
-              A
+      <div class="p-4 sm:p-6 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border-b border-slate-800 flex flex-col gap-3 shrink-0">
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="relative shrink-0">
+              <div id="modalAvatar" class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-blue-600/30 border border-blue-500/50 flex items-center justify-center font-extrabold text-lg sm:text-xl text-blue-300 overflow-hidden">
+                A
+              </div>
+              <label id="lblModalUploadAvatar" class="hidden absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white flex items-center justify-center shadow cursor-pointer border-2 border-slate-900 transition" title="Enviar / alterar foto deste aluno">
+                <i data-lucide="camera" class="w-3 h-3"></i>
+                <input type="file" id="modalAvatarFileInput" accept="image/webp,image/jpeg,image/png" class="hidden">
+              </label>
             </div>
-            <label id="lblModalUploadAvatar" class="hidden absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white flex items-center justify-center shadow cursor-pointer border-2 border-slate-900 transition" title="Enviar / alterar foto deste aluno">
-              <i data-lucide="camera" class="w-3 h-3"></i>
-              <input type="file" id="modalAvatarFileInput" accept="image/webp,image/jpeg,image/png" class="hidden">
-            </label>
-          </div>
-          <div>
-            <div class="flex flex-wrap items-center gap-2">
-              <h2 id="modalStudentName" class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">NOME DO ALUNO</h2>
-              <span id="modalStudentCursoBadge" class="text-xs px-2.5 py-0.5 rounded-full font-bold">Computação</span>
-              <span id="modalStudentVinculoBadge" class="text-xs px-2 py-0.5 rounded-full font-bold">Ativa</span>
+            <div class="min-w-0">
+              <h2 id="modalStudentName" class="text-base sm:text-2xl font-extrabold text-white tracking-tight truncate">NOME DO ALUNO</h2>
+              <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                <span id="modalStudentCursoBadge" class="text-[11px] sm:text-xs px-2 py-0.5 rounded-full font-bold">Computação</span>
+                <span id="modalStudentVinculoBadge" class="text-[11px] sm:text-xs px-2 py-0.5 rounded-full font-bold">Ativa</span>
+                <span class="text-[11px] text-slate-400">Matr. <strong id="modalStudentNum" class="text-slate-200 font-mono-numbers">29987</strong></span>
+              </div>
             </div>
-            <p class="text-xs text-slate-400 mt-1 flex items-center gap-3">
-              <span>Matrícula: <strong id="modalStudentNum" class="text-slate-200 font-mono-numbers">29987</strong></span>
-              <span>•</span>
-              <span id="modalStudentRanks" class="text-slate-300">#1 Graduação • #1 Geral • #1 no Curso</span>
-            </p>
           </div>
-        </div>
 
-        <div class="flex items-center gap-2">
-          <!-- Compare 1x1 Shortcut Button -->
-          <button 
-            id="btnCompareFromModal" 
-            class="px-2.5 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-600 border border-indigo-500/30 text-indigo-300 hover:text-white text-xs font-bold transition flex items-center gap-1.5"
-            title="Comparar este aluno no Comparador 1x1"
-          >
-            <i data-lucide="git-compare" class="w-3.5 h-3.5"></i>
-            <span class="hidden sm:inline">Comparar 1x1</span>
-          </button>
-          <!-- Print Transcript Button -->
-          <button 
-            id="btnPrintModal" 
-            class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
-            title="Imprimir Ficha / Salvar PDF"
-          >
-            <i data-lucide="printer" class="w-5 h-5"></i>
-          </button>
-          <!-- Close Button -->
-          <button id="btnCloseModal" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition">
-            <i data-lucide="x" class="w-5 h-5"></i>
-          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              id="btnCompareFromModal"
+              class="px-2 sm:px-2.5 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-600 border border-indigo-500/30 text-indigo-300 hover:text-white text-xs font-bold transition flex items-center gap-1.5"
+              title="Comparar este aluno no Comparador 1x1"
+            >
+              <i data-lucide="git-compare" class="w-3.5 h-3.5 pointer-events-none"></i>
+              <span class="hidden sm:inline">Comparar 1x1</span>
+            </button>
+            <button
+              type="button"
+              id="btnPrintModal"
+              class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
+              title="Imprimir Ficha / Salvar PDF"
+            >
+              <i data-lucide="printer" class="w-4 h-4 sm:w-5 sm:h-5 pointer-events-none"></i>
+            </button>
+            <button type="button" id="btnCloseModal" aria-label="Fechar ficha" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition">
+              <i data-lucide="x" class="w-5 h-5 pointer-events-none"></i>
+            </button>
+          </div>
         </div>
+        <p id="modalStudentRanks" class="text-[11px] sm:text-xs text-slate-300 leading-relaxed">#1 Graduação · #1 Geral · #1 no Curso</p>
       </div>
 
-      <!-- Modal Body (Scrollable) -->
-      <div class="p-6 overflow-y-auto space-y-6 flex-1">
+      <!-- Modal Body (Single Scroll Layer) -->
+      <div class="modal-scroll-body p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
         
         <!-- Student 4 Mini KPIs -->
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -2222,7 +2200,7 @@
               </div>
             </div>
           </div>
-          <div class="relative h-56">
+          <div class="relative h-52 sm:h-56">
             <canvas id="chartModalStudent"></canvas>
           </div>
         </div>
@@ -2265,13 +2243,13 @@
             <!-- Populated by JS when student has open subjects -->
           </div>
 
-          <!-- Modal Disciplines Cards (Mobile-friendly) -->
-          <div id="modalDisciplinesCardsContainer" class="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+          <!-- Modal Disciplines Cards (No Nested Scroll) -->
+          <div id="modalDisciplinesCardsContainer" class="space-y-2.5">
             <!-- Populated by JS -->
           </div>
 
-          <!-- Modal Disciplines Table -->
-          <div id="modalDisciplinesTableContainer" class="hidden overflow-x-auto max-h-80 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/40">
+          <!-- Modal Disciplines Table (Horizontal scroll only, no vertical nested scroll) -->
+          <div id="modalDisciplinesTableContainer" class="hidden overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/40">
             <table class="w-full text-left border-collapse text-xs">
               <thead class="sticky top-0 bg-slate-900 border-b border-slate-800 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                 <tr>
@@ -2299,7 +2277,7 @@
       <!-- Modal Footer -->
       <div class="p-4 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
         <span>Dados acadêmicos • Engenharia</span>
-        <button id="btnCloseModalFooter" class="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition">
+        <button type="button" id="btnCloseModalFooter" class="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition">
           Fechar
         </button>
       </div>
@@ -2308,9 +2286,9 @@
   </div>
 
   <!-- Subject Detail Modal -->
-  <div id="subjectModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-overlay">
-    <div class="w-full max-w-4xl max-h-[90vh] glass-panel rounded-3xl border border-slate-700 shadow-2xl overflow-hidden flex flex-col animate-fade-in">
-      <div class="p-5 sm:p-6 bg-slate-950/90 border-b border-slate-800 flex items-start justify-between gap-4">
+  <div id="subjectModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 overflow-hidden modal-overlay">
+    <div class="w-full max-w-4xl max-h-[92vh] glass-panel rounded-t-3xl sm:rounded-3xl border border-slate-700 shadow-2xl overflow-hidden flex flex-col animate-fade-in">
+      <div class="p-4 sm:p-6 bg-slate-950/90 border-b border-slate-800 flex items-start justify-between gap-4 shrink-0">
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
             <h2 id="subjModalTitle" class="text-lg sm:text-xl font-extrabold text-white truncate">Disciplina</h2>
@@ -2318,12 +2296,12 @@
           </div>
           <p id="subjModalSubtitle" class="text-xs text-slate-400 mt-1">Código • Semestre • Turma</p>
         </div>
-        <button id="btnCloseSubjModal" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0">
-          <i data-lucide="x" class="w-5 h-5"></i>
+        <button type="button" id="btnCloseSubjModal" aria-label="Fechar ficha da disciplina" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0">
+          <i data-lucide="x" class="w-5 h-5 pointer-events-none"></i>
         </button>
       </div>
 
-      <div class="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
+      <div class="modal-scroll-body p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div class="p-3.5 rounded-2xl bg-slate-950/60 border border-blue-500/40">
             <span class="text-[11px] font-bold text-blue-400 uppercase tracking-wider block">Média da Turma</span>
@@ -2394,7 +2372,7 @@
 
       <div class="p-4 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
         <span>Ficha da Disciplina • Engenharia</span>
-        <button id="btnCloseSubjModalFooter" class="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition">Fechar</button>
+        <button type="button" id="btnCloseSubjModalFooter" class="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition">Fechar</button>
       </div>
     </div>
   </div>
@@ -2412,58 +2390,130 @@
     </p>
   </footer>
 
-  <!-- Mobile Bottom Navigation Bar (App Experience) -->
-  <nav id="mobileBottomNav" class="hidden fixed bottom-0 left-0 right-0 z-40 glass-panel border-t border-slate-800/90 px-1 py-1.5 gap-0.5 shadow-2xl safe-area-pb bg-slate-950/95 backdrop-blur overflow-x-auto">
-    <button id="mobileNavMeuPainelBtn" data-tab="meu-painel" class="hidden mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-cyan-400 font-semibold transition min-w-[44px]">
-      <i data-lucide="user-circle-2" class="w-4 h-4"></i>
-      <span class="text-[9px] leading-tight">Painel</span>
+  <!-- Mobile Bottom Navigation Bar (5 clean slots: 4 core + Mais drawer) -->
+  <nav id="mobileBottomNav" aria-label="Navegação principal mobile" class="hidden fixed bottom-0 left-0 right-0 z-40 glass-panel border-t border-slate-800/90 px-2 py-1.5 shadow-2xl safe-area-pb bg-slate-950/95 backdrop-blur">
+    <button id="mobileNavMeuPainelBtn" data-tab="meu-painel" class="hidden mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-cyan-400 font-semibold transition">
+      <i data-lucide="user-circle-2" class="w-5 h-5"></i>
+      <span class="text-[10.5px] leading-tight">Painel</span>
     </button>
-    <button data-tab="overview" class="mobile-nav-btn active flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-blue-400 font-bold transition min-w-[44px]">
-      <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
-      <span class="text-[9px] leading-tight">Início</span>
+    <button id="mobileNavCursosFallbackBtn" data-tab="cursos" class="hidden mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-slate-400 font-semibold transition">
+      <i data-lucide="line-chart" class="w-5 h-5"></i>
+      <span class="text-[10.5px] leading-tight">Cursos</span>
     </button>
-    <button data-tab="cursos" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-slate-400 font-semibold transition">
-      <i data-lucide="line-chart" class="w-4 h-4"></i>
-      <span class="text-[9.5px] leading-tight">Cursos</span>
+    <button data-tab="overview" class="mobile-nav-btn active flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-blue-400 font-bold transition">
+      <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+      <span class="text-[10.5px] leading-tight">Início</span>
     </button>
-    <button data-tab="rankings" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-slate-400 font-semibold transition">
-      <i data-lucide="users" class="w-4 h-4"></i>
-      <span class="text-[9.5px] leading-tight">Alunos</span>
+    <button data-tab="rankings" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-slate-400 font-semibold transition">
+      <i data-lucide="users" class="w-5 h-5"></i>
+      <span class="text-[10.5px] leading-tight">Alunos</span>
     </button>
-    <button data-tab="vf" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-slate-400 font-semibold transition">
-      <i data-lucide="target" class="w-4 h-4"></i>
-      <span class="text-[9.5px] leading-tight">VFs</span>
+    <button data-tab="vf" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-slate-400 font-semibold transition">
+      <i data-lucide="target" class="w-5 h-5"></i>
+      <span class="text-[10.5px] leading-tight">VFs</span>
     </button>
-    <button data-tab="disciplinas" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-slate-400 font-semibold transition">
-      <i data-lucide="book-open" class="w-4 h-4"></i>
-      <span class="text-[9.5px] leading-tight">Matérias</span>
-    </button>
-    <button data-tab="proximos" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-slate-400 font-semibold transition">
-      <i data-lucide="compass" class="w-4 h-4"></i>
-      <span class="text-[9.5px] leading-tight">Próximos</span>
-    </button>
-    <button data-tab="comparator" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-slate-400 font-semibold transition">
-      <i data-lucide="git-compare" class="w-4 h-4"></i>
-      <span class="text-[9.5px] leading-tight">1 x 1</span>
-    </button>
-    <button id="mobileNavCareerBtn" data-tab="estagio" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-slate-400 font-semibold transition">
-      <i data-lucide="briefcase" class="w-4 h-4"></i>
-      <span id="mobileNavCareerLabel" class="text-[9.5px] leading-tight">Estágio</span>
-    </button>
-    <button id="mobileNavGestaoBtn" data-tab="gestao" class="hidden mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-emerald-400 font-semibold transition">
-      <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
-      <span class="text-[9.5px] leading-tight">Notas</span>
+    <button id="btnMobileMoreNav" type="button" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-slate-400 font-semibold transition" aria-label="Mais seções e opções">
+      <i data-lucide="menu" class="w-5 h-5"></i>
+      <span class="text-[10.5px] leading-tight">Mais</span>
     </button>
   </nav>
+
+  <!-- Mobile More Sheet (Secondary Tabs & Utilities) -->
+  <div id="mobileMoreSheet" class="hidden fixed inset-0 z-50 flex items-end justify-center modal-overlay">
+    <div class="w-full max-w-lg glass-panel rounded-t-3xl border-t border-slate-700/90 p-5 pb-7 shadow-2xl space-y-4 animate-fade-in safe-area-pb max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+        <div class="flex items-center gap-2">
+          <i data-lucide="layout-grid" class="w-4 h-4 text-blue-400"></i>
+          <span class="text-sm font-extrabold text-white">Mais Seções &amp; Opções</span>
+        </div>
+        <button id="btnCloseMobileMoreSheet" type="button" class="p-1.5 rounded-xl bg-slate-800/80 text-slate-300 hover:text-white" aria-label="Fechar menu">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Secondary Navigation Grid -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="drawerTabMeuPainelBtn" data-tab="meu-painel" class="hidden flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-slate-900/80 border border-slate-800 text-slate-200 hover:border-cyan-500/40 text-xs font-bold transition text-left">
+          <i data-lucide="user-circle-2" class="w-4 h-4 text-cyan-400 shrink-0"></i>
+          <span>Meu Painel</span>
+        </button>
+        <button data-tab="cursos" class="flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-slate-900/80 border border-slate-800 text-slate-200 hover:border-emerald-500/40 text-xs font-bold transition text-left">
+          <i data-lucide="line-chart" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+          <span>Cursos</span>
+        </button>
+        <button data-tab="disciplinas" class="flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-slate-900/80 border border-slate-800 text-slate-200 hover:border-purple-500/40 text-xs font-bold transition text-left">
+          <i data-lucide="book-open" class="w-4 h-4 text-purple-400 shrink-0"></i>
+          <span>Disciplinas</span>
+        </button>
+        <button data-tab="proximos" class="flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-slate-900/80 border border-slate-800 text-slate-200 hover:border-teal-500/40 text-xs font-bold transition text-left">
+          <i data-lucide="compass" class="w-4 h-4 text-teal-400 shrink-0"></i>
+          <span>Próximos Semestres</span>
+        </button>
+        <button data-tab="comparator" class="flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-slate-900/80 border border-slate-800 text-slate-200 hover:border-indigo-500/40 text-xs font-bold transition text-left">
+          <i data-lucide="git-compare" class="w-4 h-4 text-indigo-400 shrink-0"></i>
+          <span>Comparar 1×1</span>
+        </button>
+        <button id="drawerTabCareerBtn" data-tab="estagio" class="flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-slate-900/80 border border-slate-800 text-slate-200 hover:border-cyan-500/40 text-xs font-bold transition text-left">
+          <i data-lucide="briefcase" class="w-4 h-4 text-cyan-400 shrink-0"></i>
+          <span id="drawerTabCareerLabel">Estágio</span>
+        </button>
+        <button id="drawerTabGestaoBtn" data-tab="gestao" class="hidden flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition text-left col-span-2">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+          <span>Gestão &amp; Notas</span>
+        </button>
+      </div>
+
+      <!-- Mobile Utilities -->
+      <div class="pt-3 border-t border-slate-800 space-y-3">
+        <div id="mobileDrawerTurmaWrap" class="hidden flex items-center justify-between gap-3">
+          <label for="mobileDrawerTurmaSelect" class="text-xs font-semibold text-slate-400">Turma ativa</label>
+          <select id="mobileDrawerTurmaSelect" class="text-xs bg-slate-900 border border-purple-500/40 rounded-xl px-3 py-2 text-purple-300 font-bold focus:outline-none"></select>
+        </div>
+
+        <div class="flex items-center justify-between gap-3">
+          <label for="mobileDrawerThemeSelect" class="text-xs font-semibold text-slate-400">Tema de cores</label>
+          <select id="mobileDrawerThemeSelect" class="text-xs bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 font-semibold focus:outline-none">
+            <option value="dark">Escuro</option>
+            <option value="light">Claro</option>
+            <option value="military">Militar</option>
+            <option value="midnight">Ametista</option>
+          </select>
+        </div>
+
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-xs font-semibold text-slate-400">Layout</span>
+          <div class="flex items-center gap-1 p-1 bg-slate-900 border border-slate-700 rounded-xl">
+            <button id="btnDrawerModeMobile" type="button" class="px-2.5 py-1 text-xs font-bold rounded-lg bg-blue-600 text-white transition flex items-center gap-1.5">
+              <i data-lucide="smartphone" class="w-3.5 h-3.5"></i> Celular
+            </button>
+            <button id="btnDrawerModeDesktop" type="button" class="px-2.5 py-1 text-xs font-bold rounded-lg text-slate-400 hover:text-white transition flex items-center gap-1.5">
+              <i data-lucide="monitor" class="w-3.5 h-3.5"></i> PC
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5 pt-1">
+          <button id="btnDrawerExportCSV" type="button" class="py-2.5 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5">
+            <i data-lucide="download" class="w-3.5 h-3.5 text-blue-400"></i>
+            <span>Exportar CSV</span>
+          </button>
+          <button id="btnDrawerAuthAction" type="button" class="py-2.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-bold flex items-center justify-center gap-1.5">
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+            <span id="drawerAuthActionLabel">Sair</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
   </div> <!-- /#appShell -->
 
-  <!-- 1. Supabase SDK, SheetJS (Excel/CSV) & Public Config -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="supabase-config.js?v=20261208d"></script>
+  <!-- 1. Supabase SDK, SheetJS (pinned versions + SRI) & Public Config -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js" integrity="sha384-rwykjmWNwVxboyFmvK9OXN0wj9hnMHA2aAHtits54DuACyCq0M2PrSNxhRb+hvXT" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
+  <script src="supabase-config.js?v=20261209b"></script>
   <!-- 2. Fictitious Portfolio Demo Dataset (Zero real data) -->
-  <script src="demo-data.js?v=20261208d"></script>
-  <!-- 3. Application Logic -->
-  <script src="app.js?v=20261209a"></script>
+  <script src="demo-data.js?v=20261209b"></script>
+  <!-- 3. Application Logic (ES Modules) -->
+  <script type="module" src="src/main.js?v=20261209c"></script>
 </body>
 </html>
