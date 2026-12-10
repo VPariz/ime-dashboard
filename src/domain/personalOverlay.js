@@ -224,6 +224,9 @@ export function applyPersonalGradesOverlay(ctx, aluno, gradesMap, opts = {}) {
 
     if (!rec) return;
 
+    // Matéria já fechada oficialmente (nota final publicada): rascunho pessoal nunca reabre nem altera.
+    if (off.isParcial === false && off.nf !== null && off.nf !== undefined) return;
+
     const hasOffVe = (off.mve ?? off.ve) !== null && (off.mve ?? off.ve) !== undefined;
     const hasOffVc = off.vc !== null && off.vc !== undefined;
     const hasOffVf = off.vf !== null && off.vf !== undefined;
