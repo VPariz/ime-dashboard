@@ -277,7 +277,7 @@ on public.allowed_emails for all to authenticated
 using (public.get_my_role() = 'super_admin')
 with check (public.get_my_role() = 'super_admin');
 
--- 10. Políticas RLS — public.career_vagas (leitura para turma; escrita só Gestor da turma ou Super Admin)
+-- 10. Políticas RLS — public.career_vagas (leitura para turma; escrita: Gestor/Super Admin ou alunos da turma no estágio provisório)
 drop policy if exists "career_vagas_select" on public.career_vagas;
 create policy "career_vagas_select"
 on public.career_vagas for select to authenticated
@@ -292,10 +292,12 @@ on public.career_vagas for all to authenticated
 using (
   public.get_my_role() = 'super_admin'
   or (public.get_my_role() = 'gestor' and turma_id = public.get_my_turma_id())
+  or (stage_key = 'estagio' and turma_id = public.get_my_turma_id())
 )
 with check (
   public.get_my_role() = 'super_admin'
   or (public.get_my_role() = 'gestor' and turma_id = public.get_my_turma_id())
+  or (stage_key = 'estagio' and turma_id = public.get_my_turma_id())
 );
 
 -- 11. Políticas RLS — public.career_preferences (leitura ao vivo para turma; escrita própria ou Gestor/Super Admin)

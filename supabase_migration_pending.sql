@@ -38,3 +38,18 @@ with check (
     and aluno_numero = public.get_my_aluno_numero()
   )
 );
+
+-- 4. Permitir que alunos da própria turma editem vagas provisórias de Estágio (stage_key = 'estagio')
+drop policy if exists "career_vagas_write" on public.career_vagas;
+create policy "career_vagas_write"
+on public.career_vagas for all to authenticated
+using (
+  public.get_my_role() = 'super_admin'
+  or (public.get_my_role() = 'gestor' and turma_id = public.get_my_turma_id())
+  or (stage_key = 'estagio' and turma_id = public.get_my_turma_id())
+)
+with check (
+  public.get_my_role() = 'super_admin'
+  or (public.get_my_role() = 'gestor' and turma_id = public.get_my_turma_id())
+  or (stage_key = 'estagio' and turma_id = public.get_my_turma_id())
+);

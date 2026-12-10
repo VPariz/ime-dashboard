@@ -1,4 +1,9 @@
-import { COURSE_TO_SE, DEFAULT_CURSOS_IME, SE_GROUPS } from '../config/constants.js';
+import {
+  COURSE_TO_SE,
+  DEFAULT_CURSOS_IME,
+  ESTAGIO_DEFAULT_OMS_BY_CURSO,
+  SE_GROUPS,
+} from '../config/constants.js';
 import { buildSemesterOrder } from '../utils/format.js';
 import { computeCourseStatsForDataset } from '../domain/academicCalc.js';
 
@@ -36,19 +41,20 @@ export function getTurmaCareerStage(DATA, sem) {
       mobileLabel: 'Estágio',
       heading: 'Escolha de Vagas de Estágio por Engenharia',
       badge: `Somente Ativa · ${sem} – 4.2`,
-      subtitle: 'Cadastre as vagas disponíveis, defina a ordem de preferência e calcule a alocação pela Média de Graduação do curso.',
+      subtitle: 'Vagas provisórias (editáveis pelos alunos da turma): ajuste locais/quantidades, defina sua ordem de preferência e simule a alocação pela Média de Graduação.',
       scopeMode: 'curso',
       vinculosAllowed: ['Ativa'],
-      itemPlaceholder: 'Ex: IMBEL, CTEx, IPqM...',
+      itemPlaceholder: 'Ex: Intercâmbio, CTEx, CDS, IMBEL...',
       addBtnLabel: '+ Vaga',
       defaultCriterio: 'cumulativo',
       buildDefaultVagas: (curso) => {
         const nAlunos = DATA.alunos.filter((a) => a.curso === curso && a.vinculo === 'Ativa').length;
-        const numLocais = Math.max(4, Math.min(8, Math.ceil(nAlunos / 2)));
-        return Array.from({ length: numLocais }, (_, i) => ({
-          id: `ph_${curso}_${i + 1}`,
-          nome: `Local ${i + 1}`,
-          qtd: 2,
+        const totalSlots = nAlunos > 0 ? nAlunos : 3;
+        const pool = ESTAGIO_DEFAULT_OMS_BY_CURSO[curso] || ['Intercâmbio', 'CTEx (RJ)', 'IMBEL', 'CDS (Brasília)'];
+        return Array.from({ length: totalSlots }, (_, i) => ({
+          id: `est_${i + 1}`,
+          nome: i === 0 ? 'Intercâmbio' : pool[i] || `OM Adicional ${i} (Provisório)`,
+          qtd: 1,
         }));
       },
     };
@@ -113,8 +119,8 @@ export function createDashboardContext(DATA, sessionMeta = { mode: 'demo' }) {
   }
 
   const getCareerStoreKey = (stageKey) => {
-    if (sessionMeta.mode === 'demo') return `ime_career_demo_${activeTurma.id}_${stageKey}_v1`;
-    return `ime_career_${activeTurma.id || 't28'}_${stageKey}_v1`;
+    if (sessionMeta.mode === 'demo') return `ime_career_demo_${activeTurma.id}_${stageKey}_v2`;
+    return `ime_career_${activeTurma.id || 't28'}_${stageKey}_v2`;
   };
 
   const loadCareerStoreForStage = (stage) => {
@@ -123,12 +129,6 @@ export function createDashboardContext(DATA, sessionMeta = { mode: 'demo' }) {
     try {
       const raw = localStorage.getItem(key);
       if (raw) return JSON.parse(raw);
-      if (stage.key === 'estagio') {
-        const legacyKey =
-          sessionMeta.mode === 'demo' ? 'ime_estagio_demo_v1' : `ime_estagio_${activeTurma.id || 'v1'}`;
-        const legacyRaw = localStorage.getItem(legacyKey) || localStorage.getItem('ime_estagio_v1');
-        if (legacyRaw) return JSON.parse(legacyRaw);
-      }
     } catch {}
     return {};
   };

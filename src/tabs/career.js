@@ -50,13 +50,18 @@ export function getEstagioRankedAlunos(ctx, scopeKey) {
     .sort((a, b) => (getEstagioScore(ctx, b) ?? 0) - (getEstagioScore(ctx, a) ?? 0) || a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
-export function canManageCareerSlots(ctx) {
+export function canManageAllPrefs(ctx) {
   if (ctx.sessionMeta.mode === 'demo') return ctx.demoCareerViewAs !== 'viewer';
   return ctx.isEffectiveAdminView() || ctx.userRole === 'gestor';
 }
 
+export function canManageCareerSlots(ctx) {
+  if (ctx.activeCareerStage?.key === 'estagio') return true;
+  return canManageAllPrefs(ctx);
+}
+
 export function canEditAlunoPrefs(ctx, alunoNumero) {
-  if (canManageCareerSlots(ctx)) return true;
+  if (canManageAllPrefs(ctx)) return true;
   const myNum = ctx.getEffectiveAlunoNumero();
   return myNum !== null && String(myNum) === String(alunoNumero);
 }
@@ -205,6 +210,7 @@ export async function saveEstagioData(ctx) {
   const scopeKey = getActiveCareerScope(ctx);
   const store = getEstagioCursoStore(ctx, scopeKey);
   const canSlots = canManageCareerSlots(ctx);
+  const canAllPrefs = canManageAllPrefs(ctx);
 
   if (ctx.sessionMeta.mode === 'supabase' && ctx.sessionMeta.sb) {
     const sb = ctx.sessionMeta.sb;
@@ -221,7 +227,7 @@ export async function saveEstagioData(ctx) {
         if (delErr) throw new Error(delErr.message);
 
         if (store.vagas.length > 0) {
-          const isProv = store.isProvisional !== false;
+          const isProv = canAllPrefs ? store.isProvisional !== false : true;
           const vagaRows = store.vagas.map((v, idx) => ({
             id: v.id || `v_${idx + 1}`,
             turma_id: ctx.activeTurma.id,
@@ -242,7 +248,10 @@ export async function saveEstagioData(ctx) {
           }
           if (insErr) throw new Error(insErr.message);
         }
+        store._fromDb = true;
+      }
 
+      if (canAllPrefs) {
         const prefEntries = Object.entries(store.prefs || {}).map(([num, prefs]) => ({
           turma_id: ctx.activeTurma.id,
           stage_key: stageKey,
@@ -258,31 +267,38 @@ export async function saveEstagioData(ctx) {
             .upsert(prefEntries, { onConflict: 'turma_id,stage_key,scope_key,aluno_numero' });
           if (prefErr) throw new Error(prefErr.message);
         }
-        store._fromDb = true;
       } else {
         const myNum = ctx.getEffectiveAlunoNumero();
-        if (!myNum) {
+        if (myNum) {
+          const myPrefs = (store.prefs[myNum] || []).filter(Boolean);
+          const { error: prefErr } = await sb.from('career_preferences').upsert(
+            {
+              turma_id: ctx.activeTurma.id,
+              stage_key: stageKey,
+              scope_key: scopeKey,
+              aluno_numero: Number(myNum),
+              prefs: myPrefs,
+              updated_by: ctx.sessionMeta.userId || null,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'turma_id,stage_key,scope_key,aluno_numero' }
+          );
+          if (prefErr) throw new Error(prefErr.message);
+        } else if (!canSlots) {
           setEstagioStatus('Sua conta não tem matrícula vinculada. Peça suporte ao administrador.');
           return;
         }
-        const myPrefs = (store.prefs[myNum] || []).filter(Boolean);
-        const { error: prefErr } = await sb.from('career_preferences').upsert(
-          {
-            turma_id: ctx.activeTurma.id,
-            stage_key: stageKey,
-            scope_key: scopeKey,
-            aluno_numero: Number(myNum),
-            prefs: myPrefs,
-            updated_by: ctx.sessionMeta.userId || null,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'turma_id,stage_key,scope_key,aluno_numero' }
-        );
-        if (prefErr) throw new Error(prefErr.message);
       }
 
       const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      setEstagioStatus(canSlots ? `Vagas e escolhas salvas às ${now}` : `Preferências salvas às ${now}`, true);
+      setEstagioStatus(
+        canAllPrefs
+          ? `Vagas e escolhas salvas às ${now}`
+          : canSlots
+          ? `Vagas provisórias e suas preferências salvas às ${now}`
+          : `Preferências salvas às ${now}`,
+        true
+      );
     } catch (err) {
       setEstagioStatus(`Erro ao salvar: ${err.message}`);
     }
@@ -390,10 +406,11 @@ export function renderEstagioTab(ctx) {
   const store = getEstagioCursoStore(ctx, scopeKey);
   const ranked = getEstagioRankedAlunos(ctx, scopeKey);
   const canSlots = canManageCareerSlots(ctx);
+  const canAllPrefs = canManageAllPrefs(ctx);
   const myNum = ctx.getEffectiveAlunoNumero();
   const myAluno = myNum !== null ? ctx.DATA.alunos.find((a) => String(a.numero) === String(myNum)) : null;
 
-  if (!canSlots && myNum !== null && ctx.state.estagioExpandedAluno === null) {
+  if (!canAllPrefs && myNum !== null && ctx.state.estagioExpandedAluno === null) {
     ctx.state.estagioExpandedAluno = Number(myNum);
   }
 
@@ -412,19 +429,29 @@ export function renderEstagioTab(ctx) {
         : '<span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span><span>Simulação Local</span>';
   }
   if (idNotice) {
-    if (canSlots) {
+    if (canAllPrefs) {
       idNotice.innerHTML = '<span class="text-emerald-300 font-semibold">Edição liberada:</span> você pode atualizar locais, vagas e preferências desta turma.';
+    } else if (canSlots && myAluno) {
+      idNotice.innerHTML = `Logado como <strong class="text-cyan-300">${escapeHtml(myAluno.nome)}</strong> (Nº ${Number(myAluno.numero)}) — você pode editar <strong>nomes/quantidades das vagas provisórias</strong> e <strong>sua própria lista de preferências</strong>.`;
+    } else if (canSlots) {
+      idNotice.innerHTML = '<span class="text-amber-300">Você pode editar nomes e quantidades das vagas provisórias. Conta sem matrícula vinculada para preferências.</span>';
     } else if (myAluno) {
       idNotice.innerHTML = `Logado como <strong class="text-cyan-300">${escapeHtml(myAluno.nome)}</strong> (Nº ${Number(myAluno.numero)}) — edite abaixo <strong>apenas as suas preferências</strong> e salve.`;
     } else {
       idNotice.innerHTML = '<span class="text-amber-300">Sua conta ainda não está vinculada a uma matrícula — modo somente leitura.</span>';
     }
   }
-  if (saveLbl) saveLbl.textContent = canSlots ? 'Salvar Vagas e Escolhas' : 'Salvar Preferências';
+  if (saveLbl) {
+    saveLbl.textContent = canAllPrefs
+      ? 'Salvar Vagas e Escolhas'
+      : canSlots
+      ? 'Salvar Vagas e Preferências'
+      : 'Salvar Preferências';
+  }
   roNotice?.classList.toggle('hidden', canSlots);
   addForm?.classList.toggle('hidden', !canSlots);
-  importLbl?.classList.toggle('hidden', !canSlots);
-  exportBtn?.classList.toggle('hidden', !canSlots);
+  importLbl?.classList.toggle('hidden', !canAllPrefs);
+  exportBtn?.classList.toggle('hidden', !canAllPrefs);
 
   const vagasEl = document.getElementById('estagioVagasList');
   const resumoEl = document.getElementById('estagioVagasResumo');
@@ -436,15 +463,20 @@ export function renderEstagioTab(ctx) {
 
   const isProvisional = store.isProvisional !== false;
   const isFromDb = Boolean(store._fromDb);
-  if (provToggleWrap) provToggleWrap.classList.toggle('hidden', !canSlots);
+  if (provToggleWrap) provToggleWrap.classList.toggle('hidden', !canAllPrefs);
   if (provChk) provChk.checked = isProvisional;
   if (statusBanner && statusText) {
+    const isEstagioStage = ctx.activeCareerStage?.key === 'estagio';
     if (!isFromDb && ctx.sessionMeta.mode === 'supabase') {
       statusBanner.className = 'p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 flex items-center justify-between gap-2 flex-wrap';
-      statusText.textContent = 'Simulação inicial — vagas oficiais ainda não divulgadas.';
+      statusText.textContent = isEstagioStage
+        ? 'Vagas provisórias (sujeitas a alteração) — alunos podem editar nomes e quantidades.'
+        : 'Simulação inicial — vagas oficiais ainda não divulgadas.';
     } else if (isProvisional) {
       statusBanner.className = 'p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 flex items-center justify-between gap-2 flex-wrap';
-      statusText.textContent = 'Vagas provisórias (sujeitas a alteração).';
+      statusText.textContent = isEstagioStage
+        ? 'Vagas provisórias (sujeitas a alteração) — alunos podem editar nomes e quantidades.'
+        : 'Vagas provisórias (sujeitas a alteração).';
     } else {
       statusBanner.className = 'p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-200 flex items-center justify-between gap-2 flex-wrap';
       statusText.textContent = 'Vagas oficiais confirmadas.';
@@ -761,7 +793,7 @@ export function initEstagioTab(ctx) {
     });
 
     document.getElementById('chkCareerVagasProvisional')?.addEventListener('change', (e) => {
-      if (!canManageCareerSlots(ctx)) return;
+      if (!canManageAllPrefs(ctx)) return;
       const store = getEstagioCursoStore(ctx, getActiveCareerScope(ctx));
       store.isProvisional = !!e.target.checked;
       setEstagioStatus(
@@ -839,7 +871,7 @@ export function initEstagioTab(ctx) {
     });
 
     document.getElementById('inputEstagioImport')?.addEventListener('change', (e) => {
-      if (!canManageCareerSlots(ctx)) return;
+      if (!canManageAllPrefs(ctx)) return;
       const file = e.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();

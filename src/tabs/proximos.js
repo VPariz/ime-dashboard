@@ -17,6 +17,7 @@ import { loadCrossTurmaDisciplinaStats } from './disciplinas.js';
 
 let proxTabBound = false;
 let showThirdYearExplorer = false;
+let proxGroupMode = 'semestre'; // 'semestre' | 'trilha'
 
 export function initProximosSemestresTab(ctx) {
   const sel = document.getElementById('proxCourseSelect');
@@ -251,12 +252,12 @@ export function renderProximosSemestresTab(ctx) {
   futureRows.forEach(ingestRowIntoBySem);
 
   const upperSpec = UPPER_YEAR_CURRICULUM_PREVIEW[selectedCourse] || {};
-  ['4.1', '4.2', '5.1'].forEach((sem) => {
+  ['4.1', '4.2', '5.1', '5.2'].forEach((sem) => {
     if (buildSemesterOrder(sem) > curOrd && !bySem.has(sem) && Array.isArray(upperSpec[sem])) {
       upperSpec[sem].forEach((subjName, idx) => {
         ingestRowIntoBySem({
           semestre: sem,
-          codigo: `${sem.replace('.', '')}0${idx + 1}`,
+          codigo: `${sem.replace('.', '')}${String(idx + 1).padStart(2, '0')}`,
           nome: subjName,
           grupo_equivalente: subjName,
           curso_label: selectedCourse,
@@ -288,132 +289,206 @@ export function renderProximosSemestresTab(ctx) {
   const toggleThirdBtnHtml =
     curOrd >= 5 && hasThirdYearRows
       ? `<div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-blue-500/10 border border-blue-500/30 text-xs text-blue-200">
-          <span>Os semestres <strong>4.1–5.1</strong> exibem a grade prevista da engenharia selecionada até que médias reais sejam publicadas.</span>
+          <span>Os semestres <strong>4.1–5.2</strong> exibem a grade curricular oficial do IME para <strong>${escapeHtml(selectedCourse)}</strong> (agrupável por semestre ou por área/similaridade).</span>
           <button type="button" id="btnToggleThirdYearExplorer" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] transition shrink-0">
             ${showThirdYearExplorer ? 'Ocultar Grade do 3º Ano' : 'Ver Grade Real do 3º Ano (3.1–3.2)'}
           </button>
         </div>`
       : '';
 
+  const groupToggleHtml = `
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-1">
+      <div class="text-[11px] text-slate-400">Agrupamento da grade:</div>
+      <div class="inline-flex items-center p-0.5 rounded-lg bg-slate-950/90 border border-slate-800 text-[11px] font-bold">
+        <button type="button" data-prox-group="semestre" class="px-2.5 py-1 rounded-md transition ${proxGroupMode === 'semestre' ? 'bg-teal-600 text-white' : 'text-slate-400 hover:text-slate-200'}">Por Semestre</button>
+        <button type="button" data-prox-group="trilha" class="px-2.5 py-1 rounded-md transition ${proxGroupMode === 'trilha' ? 'bg-teal-600 text-white' : 'text-slate-400 hover:text-slate-200'}">Por Área / Similaridade</button>
+      </div>
+    </div>
+  `;
+
+  const renderSubjectCard = (it, sem, { showSemPill = false } = {}) => {
+    const histAvg = it.wCnt > 0 ? r2(it.wSum / it.wCnt) : null;
+    const taxaAprov = it.taxaCnt > 0 ? Math.round(it.taxaSum / it.taxaCnt) : null;
+    const empCorrs = [...it.corrsMap.values()].sort((a, b) => b.r - a.r);
+
+    const matchedMap = new Map();
+    empCorrs.forEach((c) => {
+      const normTarget = stripAccentsStr(c.nome).toUpperCase();
+      const found = myDiscs
+        .filter((d) => stripAccentsStr(d.grupoEquivalente || d.nome).toUpperCase() === normTarget)
+        .sort((a, b) => (b.semestreOrdem || 0) - (a.semestreOrdem || 0))[0];
+      if (found) matchedMap.set(`${found.semestre}||${found.codigo}`, { disc: found, empR: c.r });
+    });
+
+    if (matchedMap.size < 2) {
+      const prereqTrackIds = getPrerequisiteTracksForSubject(it.grupo || it.nome);
+      myDiscs
+        .filter((d) => classifyDisciplineTracks(d.grupoEquivalente || d.nome).some((t) => prereqTrackIds.includes(t)))
+        .sort((a, b) => (b.semestreOrdem || 0) - (a.semestreOrdem || 0))
+        .forEach((d) => {
+          if (matchedMap.size >= 3) return;
+          const dk = `${d.semestre}||${d.codigo}`;
+          if (!matchedMap.has(dk)) matchedMap.set(dk, { disc: d, empR: null });
+        });
+    }
+
+    const myBaseEntries = [...matchedMap.values()].slice(0, 3);
+    const baseDeltas = myBaseEntries
+      .map((x) => x.disc.delta)
+      .filter((v) => v !== null && v !== undefined && !Number.isNaN(v))
+      .map(Number);
+    const baseMeanD = baseDeltas.length ? r2(baseDeltas.reduce((a, b) => a + b, 0) / baseDeltas.length) : null;
+    const maxEmpR = myBaseEntries.reduce((mx, x) => Math.max(mx, x.empR ?? 0), 0);
+    const hasEmpiricalData = empCorrs.length > 0;
+
+    let prepBadge = '';
+    if (baseMeanD !== null) {
+      if (baseMeanD >= 0.4) {
+        prepBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">${dotSpan('bg-emerald-400')}Base forte (+${fmtNum(baseMeanD)})</span>`;
+      } else if (baseMeanD >= -0.5) {
+        prepBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-bold">${dotSpan('bg-amber-400')}Na média (${baseMeanD >= 0 ? '+' : ''}${fmtNum(baseMeanD)})</span>`;
+      } else if (!hasEmpiricalData || maxEmpR >= 0.4) {
+        prepBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[10px] font-bold">${dotSpan('bg-rose-400')}Reforçar (${fmtNum(baseMeanD)})</span>`;
+      } else {
+        prepBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700 text-[10px] font-bold">${dotSpan('bg-slate-400')}Corr. fraca (${fmtNum(baseMeanD)})</span>`;
+      }
+    }
+
+    const baseChipsHtml =
+      myBaseEntries.length > 0
+        ? myBaseEntries
+            .map(({ disc: b, empR }) => {
+              const bd = b.delta !== null && b.delta !== undefined ? ` (${b.delta >= 0 ? '+' : ''}${fmtNum(b.delta)})` : '';
+              const rTag = empR !== null ? ` <span class="text-cyan-400 font-bold">r=${empR.toFixed(2)}</span>` : '';
+              return `<span class="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] text-slate-300">${escapeHtml(b.nome)}: <strong class="text-white">${fmtNum(b.notaEfetiva)}</strong><span class="text-slate-400">${bd}</span>${rTag}</span>`;
+            })
+            .join('')
+        : '<span class="text-[10.5px] text-slate-500">Sem matérias-base diretas cursadas ainda.</span>';
+
+    const avgCls =
+      histAvg === null
+        ? 'text-slate-400'
+        : histAvg >= 7.5
+        ? 'text-emerald-300'
+        : histAvg >= 6.0
+        ? 'text-blue-300'
+        : 'text-amber-300';
+    const taxaChipHtml =
+      taxaAprov !== null
+        ? `<span class="px-2 py-0.5 rounded-md bg-slate-800/90 border border-slate-700 text-[10px] font-bold font-mono-numbers ${taxaAprov >= 80 ? 'text-emerald-300' : taxaAprov >= 60 ? 'text-amber-300' : 'text-rose-300'}">${taxaAprov}% direto</span>`
+        : '';
+    const semPillHtml = showSemPill
+      ? `<span class="px-2 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/30 text-[10px] font-bold font-mono-numbers text-teal-300">Sem ${escapeHtml(sem)}</span>`
+      : '';
+    const statPillHtml = it.isStaticPreview
+      ? `${semPillHtml}<span class="px-2 py-0.5 rounded-md bg-slate-800/80 border border-slate-700 text-[10px] font-bold text-slate-300">Grade IME</span>`
+      : `${semPillHtml}<span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-[10.5px] font-bold font-mono-numbers ${avgCls}">Méd ${histAvg !== null ? fmtNum(histAvg) : '-'}</span>${taxaChipHtml}`;
+
+    const subjTrackIds = classifyDisciplineTracks(it.grupo || it.nome);
+    const trackPillsHtml = subjTrackIds
+      .slice(0, 2)
+      .map((tid) => ACADEMIC_TRACKS.find((t) => t.id === tid))
+      .filter(Boolean)
+      .map(
+        (tr) =>
+          `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-800 text-[9.5px] font-semibold text-slate-300"><i data-lucide="${escapeHtml(tr.icon)}" class="w-2.5 h-2.5 ${tr.color}"></i>${escapeHtml(tr.label)}</span>`
+      )
+      .join('');
+
+    return `
+      <div class="p-3.5 rounded-xl bg-slate-900/65 border border-slate-800 space-y-2">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-white">${escapeHtml(it.nome)}</div>
+            <div class="text-[10px] text-slate-400 font-mono-numbers">${it.isStaticPreview ? escapeHtml(selectedCourse) : `${escapeHtml(it.codigo)}${it.turmas.size ? ` · Ref.: ${escapeHtml([...it.turmas].join(', '))}` : ''}`}</div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${statPillHtml}
+            ${prepBadge}
+          </div>
+        </div>
+        ${trackPillsHtml ? `<div class="flex flex-wrap gap-1">${trackPillsHtml}</div>` : ''}
+        <div class="space-y-1 pt-1 border-t border-slate-800/70">
+          <div class="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Base no seu histórico:</div>
+          <div class="flex flex-wrap gap-1">${baseChipsHtml}</div>
+        </div>
+      </div>
+    `;
+  };
+
   const semsSorted = [...bySem.keys()].sort((a, b) => buildSemesterOrder(a) - buildSemesterOrder(b));
-  semContainer.innerHTML =
-    toggleThirdBtnHtml +
-    semsSorted
-      .map((sem) => {
-        const items = [...bySem.get(sem).values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-        const isSemStaticOnly = items.every((it) => it.isStaticPreview);
-        const cardsHtml = items
-          .map((it) => {
-            const histAvg = it.wCnt > 0 ? r2(it.wSum / it.wCnt) : null;
-            const taxaAprov = it.taxaCnt > 0 ? Math.round(it.taxaSum / it.taxaCnt) : null;
-            const empCorrs = [...it.corrsMap.values()].sort((a, b) => b.r - a.r);
+  let sectionsHtml = '';
 
-            const matchedMap = new Map();
-            empCorrs.forEach((c) => {
-              const normTarget = stripAccentsStr(c.nome).toUpperCase();
-              const found = myDiscs
-                .filter((d) => stripAccentsStr(d.grupoEquivalente || d.nome).toUpperCase() === normTarget)
-                .sort((a, b) => (b.semestreOrdem || 0) - (a.semestreOrdem || 0))[0];
-              if (found) matchedMap.set(`${found.semestre}||${found.codigo}`, { disc: found, empR: c.r });
-            });
+  if (proxGroupMode === 'trilha') {
+    const byTrack = new Map();
+    semsSorted.forEach((sem) => {
+      [...bySem.get(sem).values()].forEach((it) => {
+        const tids = classifyDisciplineTracks(it.grupo || it.nome);
+        const primaryId = tids[0] || 'outras';
+        if (!byTrack.has(primaryId)) byTrack.set(primaryId, []);
+        byTrack.get(primaryId).push({ it, sem });
+      });
+    });
 
-            if (matchedMap.size < 2) {
-              const prereqTrackIds = getPrerequisiteTracksForSubject(it.grupo || it.nome);
-              myDiscs
-                .filter((d) => classifyDisciplineTracks(d.grupoEquivalente || d.nome).some((t) => prereqTrackIds.includes(t)))
-                .sort((a, b) => (b.semestreOrdem || 0) - (a.semestreOrdem || 0))
-                .forEach((d) => {
-                  if (matchedMap.size >= 3) return;
-                  const dk = `${d.semestre}||${d.codigo}`;
-                  if (!matchedMap.has(dk)) matchedMap.set(dk, { disc: d, empR: null });
-                });
-            }
+    const orderedTracks = [
+      ...ACADEMIC_TRACKS.filter((t) => byTrack.has(t.id)),
+      ...(byTrack.has('outras')
+        ? [{ id: 'outras', label: 'Outras / Específicas da Engenharia', icon: 'layers', color: 'text-slate-300' }]
+        : []),
+    ];
 
-            const myBaseEntries = [...matchedMap.values()].slice(0, 3);
-            const baseDeltas = myBaseEntries
-              .map((x) => x.disc.delta)
-              .filter((v) => v !== null && v !== undefined && !Number.isNaN(v))
-              .map(Number);
-            const baseMeanD = baseDeltas.length ? r2(baseDeltas.reduce((a, b) => a + b, 0) / baseDeltas.length) : null;
-            const maxEmpR = myBaseEntries.reduce((mx, x) => Math.max(mx, x.empR ?? 0), 0);
-            const hasEmpiricalData = empCorrs.length > 0;
-
-            let prepBadge = '';
-            if (baseMeanD !== null) {
-              if (baseMeanD >= 0.4) {
-                prepBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">${dotSpan('bg-emerald-400')}Base forte (+${fmtNum(baseMeanD)})</span>`;
-              } else if (baseMeanD >= -0.5) {
-                prepBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-bold">${dotSpan('bg-amber-400')}Na média (${baseMeanD >= 0 ? '+' : ''}${fmtNum(baseMeanD)})</span>`;
-              } else if (!hasEmpiricalData || maxEmpR >= 0.4) {
-                prepBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[10px] font-bold">${dotSpan('bg-rose-400')}Reforçar (${fmtNum(baseMeanD)})</span>`;
-              } else {
-                prepBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700 text-[10px] font-bold">${dotSpan('bg-slate-400')}Corr. fraca (${fmtNum(baseMeanD)})</span>`;
-              }
-            }
-
-            const baseChipsHtml =
-              myBaseEntries.length > 0
-                ? myBaseEntries
-                    .map(({ disc: b, empR }) => {
-                      const bd = b.delta !== null && b.delta !== undefined ? ` (${b.delta >= 0 ? '+' : ''}${fmtNum(b.delta)})` : '';
-                      const rTag = empR !== null ? ` <span class="text-cyan-400 font-bold">r=${empR.toFixed(2)}</span>` : '';
-                      return `<span class="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] text-slate-300">${escapeHtml(b.nome)}: <strong class="text-white">${fmtNum(b.notaEfetiva)}</strong><span class="text-slate-400">${bd}</span>${rTag}</span>`;
-                    })
-                    .join('')
-                : '<span class="text-[10.5px] text-slate-500">Sem matérias-base diretas cursadas ainda.</span>';
-
-            const avgCls =
-              histAvg === null
-                ? 'text-slate-400'
-                : histAvg >= 7.5
-                ? 'text-emerald-300'
-                : histAvg >= 6.0
-                ? 'text-blue-300'
-                : 'text-amber-300';
-            const taxaChipHtml =
-              taxaAprov !== null
-                ? `<span class="px-2 py-0.5 rounded-md bg-slate-800/90 border border-slate-700 text-[10px] font-bold font-mono-numbers ${taxaAprov >= 80 ? 'text-emerald-300' : taxaAprov >= 60 ? 'text-amber-300' : 'text-rose-300'}">${taxaAprov}% direto</span>`
-                : '';
-            const statPillHtml = it.isStaticPreview
-              ? '<span class="px-2 py-0.5 rounded-md bg-slate-800/80 border border-slate-700 text-[10px] font-bold text-slate-300">Prevista</span>'
-              : `<span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-[10.5px] font-bold font-mono-numbers ${avgCls}">Méd ${histAvg !== null ? fmtNum(histAvg) : '-'}</span>${taxaChipHtml}`;
-
-            return `
-              <div class="p-3.5 rounded-xl bg-slate-900/65 border border-slate-800 space-y-2">
-                <div class="flex flex-wrap items-start justify-between gap-2">
-                  <div class="min-w-0">
-                    <div class="text-xs font-extrabold text-white">${escapeHtml(it.nome)}</div>
-                    <div class="text-[10px] text-slate-400 font-mono-numbers">${it.isStaticPreview ? escapeHtml(selectedCourse) : `${escapeHtml(it.codigo)}${it.turmas.size ? ` · Ref.: ${escapeHtml([...it.turmas].join(', '))}` : ''}`}</div>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    ${statPillHtml}
-                    ${prepBadge}
-                  </div>
-                </div>
-                <div class="space-y-1 pt-1 border-t border-slate-800/70">
-                  <div class="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Base no seu histórico:</div>
-                  <div class="flex flex-wrap gap-1">${baseChipsHtml}</div>
-                </div>
-              </div>
-            `;
-          })
-          .join('');
-
+    sectionsHtml = orderedTracks
+      .map((tr) => {
+        const entries = byTrack.get(tr.id).sort((a, b) => buildSemesterOrder(a.sem) - buildSemesterOrder(b.sem) || a.it.nome.localeCompare(b.it.nome, 'pt-BR'));
+        const cardsHtml = entries.map(({ it, sem }) => renderSubjectCard(it, sem, { showSemPill: true })).join('');
         return `
           <div class="space-y-2.5">
             <div class="flex items-center gap-2">
-              <span class="px-2.5 py-1 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 text-xs font-extrabold font-mono-numbers">Semestre ${escapeHtml(sem)}</span>
-              <span class="text-xs text-slate-400">${items.length} disciplina(s)${isSemStaticOnly ? ' · grade prevista' : ''}</span>
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-extrabold text-white">
+                <i data-lucide="${escapeHtml(tr.icon)}" class="w-3.5 h-3.5 ${tr.color}"></i>
+                <span>${escapeHtml(tr.label)}</span>
+              </span>
+              <span class="text-xs text-slate-400">${entries.length} disciplina(s)</span>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${cardsHtml}</div>
           </div>
         `;
       })
       .join('');
+  } else {
+    sectionsHtml = semsSorted
+      .map((sem) => {
+        const items = [...bySem.get(sem).values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+        const isSemStaticOnly = items.every((it) => it.isStaticPreview);
+        const cardsHtml = items.map((it) => renderSubjectCard(it, sem)).join('');
+
+        return `
+          <div class="space-y-2.5">
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-1 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 text-xs font-extrabold font-mono-numbers">Semestre ${escapeHtml(sem)}</span>
+              <span class="text-xs text-slate-400">${items.length} disciplina(s)${isSemStaticOnly ? ' · grade oficial IME' : ''}</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${cardsHtml}</div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  semContainer.innerHTML = toggleThirdBtnHtml + groupToggleHtml + sectionsHtml;
 
   document.getElementById('btnToggleThirdYearExplorer')?.addEventListener('click', () => {
     showThirdYearExplorer = !showThirdYearExplorer;
     renderProximosSemestresTab(ctx);
+  });
+  semContainer.querySelectorAll('button[data-prox-group]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.getAttribute('data-prox-group');
+      if (next && next !== proxGroupMode) {
+        proxGroupMode = next;
+        renderProximosSemestresTab(ctx);
+      }
+    });
   });
   refreshIcons();
 }
